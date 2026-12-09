@@ -1,0 +1,44 @@
+name: Release Standalone Offline HTML
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build standalone offline HTML
+        run: python3 build_standalone.py
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "ChemDiagram Studio ${{ inputs.tag || github.ref_name }}（含单文件离线版）"
+          body: |
+            ## 离线单文件版下载说明
+            - 直接下载下方附件 **`chem-diagram-standalone.html`**（约 216 KB，零外部依赖）。
+            - **电脑端**：下载后双击即可离线打开使用，适合直接通过微信/QQ发送文件给同事。
+            - **手机端**：微信内收到文件后请选择「用其他应用 / 系统默认浏览器打开」。
+            - **在线网页版**：https://GRERAT666708.github.io/chemistry-diagram/
+          files: |
+            chem-diagram-standalone.html
