@@ -1,0 +1,248 @@
+(function (global) {
+  "use strict";
+
+  const { createApparatus } = global.ChemApparatus;
+
+  // Resolve align-based scene specs into concrete world coordinates
+  function resolveSpecToSceneState(spec, theme) {
+    const parts = [];
+    const byId = {};
+
+    function resolveRef(ref) {
+      if (Array.isArray(ref)) return [Number(ref[0]), Number(ref[1])];
+      if (typeof ref === "string") {
+        const [pid, aname] = ref.split(".");
+        const p = byId[pid];
+        if (!p || !p.rendered.anchors[aname]) return [0, 0];
+        return p.rendered.anchors[aname];
+      }
+      if (ref && typeof ref === "object" && ref.anchor) {
+        const base = resolveRef(ref.anchor);
+        return [base[0] + Number(ref.dx || 0), base[1] + Number(ref.dy || 0)];
+      }
+      return [0, 0];
+    }
+
+    for (const item of spec.parts || []) {
+      let x = Number(item.x || 0), y = Number(item.y || 0);
+      const params = JSON.parse(JSON.stringify(item.params || {}));
+      if (item.align) {
+        const probe = createApparatus(item.type, 0, 0, theme, params);
+        const myAnchor = probe.anchors[item.align.anchor] || [0, 0];
+        const target = resolveRef(item.align.to);
+        x = target[0] - myAnchor[0] + Number(item.align.dx || 0);
+        y = target[1] - myAnchor[1] + Number(item.align.dy || 0);
+      }
+      const rendered = createApparatus(item.type, x, y, theme, params);
+      const node = { id: item.id, type: item.type, x, y, params, rendered };
+      parts.push(node);
+      byId[item.id] = node;
+    }
+
+    const tubes = (spec.tubes || []).map((t, idx) => ({
+      id: `tube_${idx + 1}`,
+      points: (t.points || []).map(resolveRef),
+      corner_radius: Number(t.corner_radius ?? 9),
+      outer_width: Number(t.outer_width ?? 5.4),
+      inner_width: Number(t.inner_width ?? 3.0),
+      rubber_joint_at: t.rubber_joint_at || [],
+    }));
+
+    const callouts = (spec.callouts || []).map((c, idx) => {
+      const start = resolveRef(c.target);
+      const dir = c.direction || "right";
+      const len = Number(c.length ?? 40);
+      const elbow = Number(c.elbow_dy ?? 0);
+      let end;
+      if (dir === "right") end = [start[0] + len, start[1] + elbow];
+      else if (dir === "left") end = [start[0] - len, start[1] + elbow];
+      else if (dir === "up") end = [start[0] + elbow, start[1] - len];
+      else end = [start[0] + elbow, start[1] + len];
+      return {
+        id: `callout_${idx + 1}`,
+        start,
+        end,
+        text: c.text || "",
+        dot: Boolean(c.dot),
+        font_size: c.font_size || null,
+      };
+    });
+
+    const labels = (spec.labels || []).map((lb, idx) => ({
+      id: `label_${idx + 1}`,
+      pos: resolveRef(lb.target),
+      text: lb.text || "①",
+      anchor: lb.anchor || "middle",
+      font_size: lb.font_size || null,
+    }));
+
+    return { parts, tubes, callouts, labels };
+  }
+
+  const PRESETS = [
+    {
+      id: "extraction_separatory",
+      name: "萃取与分液（参考图同款）",
+      desc: "铁架台 + 铁圈 + 梨形分液漏斗 + 烧杯 + CCl₄ 引线标注",
+      buildSpec() {
+        return {
+          parts: [
+            {
+              id: "funnel",
+              type: "separatory_funnel",
+              x: 260,
+              y: 165,
+              params: { shape: "pear", with_stopper: true, stopcock_open: false, liquid_level: 0.30, two_layers: true, interface_frac: 0.60, stem_length: 58 },
+            },
+            {
+              id: "beaker",
+              type: "beaker",
+              align: { anchor: "inner_right_wall", to: "funnel.stem_tip", dx: 0.5, dy: -18 },
+              params: { width: 82, height: 94, spout: "left", liquid_level: 0.22 },
+            },
+            {
+              id: "stand",
+              type: "retort_stand",
+              align: { anchor: "base_top", to: "beaker.base_center", dx: -24, dy: 0 },
+              params: { base_width: 186, rod_height: 242, rod_side: "left", attachments: [{ type: "ring", y: -157.3, reach: 96, ring_width: 54 }] },
+            },
+          ],
+          callouts: [{ target: { anchor: "funnel.lower_liquid_mid", dx: 8, dy: 0 }, text: "CCl_4", direction: "right", length: 40 }],
+        };
+      },
+    },
+    {
+      id: "filtration",
+      name: "过滤装置",
+      desc: "铁架台 + 铁圈 + 普通漏斗 + 玻璃棒引流 + 烧杯",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "funnel", type: "funnel", x: 260, y: 180, params: { cup_width: 56, cup_height: 44, stem_length: 52, filter_paper: true } },
+            { id: "beaker", type: "beaker", align: { anchor: "inner_right_wall", to: "funnel.stem_tip", dx: 0.5, dy: -16 }, params: { width: 82, height: 90, spout: "left", liquid_level: 0.28 } },
+            { id: "stand", type: "retort_stand", align: { anchor: "base_top", to: "beaker.base_center", dx: -22, dy: 0 }, params: { base_width: 180, rod_height: 215, rod_side: "left", attachments: [{ type: "ring", y: -135, reach: 92, ring_width: 44 }] } },
+            { id: "rod", type: "glass_rod", align: { anchor: "bottom", to: "funnel.clamp_waist", dx: 6, dy: -10 }, params: { length: 115, tilt_deg: -26 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "evaporation",
+      name: "蒸发结晶装置",
+      desc: "三脚架 + 蒸发皿 + 玻璃棒搅拌 + 酒精灯",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "lamp", type: "alcohol_lamp", x: 260, y: 310, params: { lit: true, scale: 0.86 } },
+            { id: "tripod", type: "tripod", x: 260, y: 310, params: { width: 96, height: 92 } },
+            { id: "dish", type: "evaporating_dish", align: { anchor: "base_center", to: "tripod.top_center", dy: 0.5 }, params: { width: 78, height: 28, liquid_level: 0.45 } },
+            { id: "rod", type: "glass_rod", align: { anchor: "bottom", to: "dish.interior", dx: 4, dy: 6 }, params: { length: 96, tilt_deg: 24 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "distillation",
+      name: "蒸馏装置",
+      desc: "蒸馏烧瓶 + 温度计 + 石棉网 + 冷凝管 + 锥形瓶",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "lamp", type: "alcohol_lamp", x: 185, y: 340, params: { lit: true, scale: 0.92 } },
+            { id: "gauze", type: "wire_gauze", x: 185, y: 254, params: { width: 76 } },
+            { id: "flask", type: "distillation_flask", align: { anchor: "base_center", to: "gauze.top", dy: -1 }, params: { bulb_r: 36, neck_w: 20, neck_h: 56, liquid_level: 0.42 } },
+            { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "flask.mouth", dy: 6 }, params: { top_width: 24, bot_width: 18, height: 14 } },
+            { id: "therm", type: "thermometer", align: { anchor: "bulb", to: "flask.sidearm_level" }, params: { length: 122, mercury_frac: 0.52 } },
+            {
+              id: "stand_l",
+              type: "retort_stand",
+              x: 150,
+              y: 351,
+              params: {
+                base_width: 145,
+                rod_height: 255,
+                rod_side: "left",
+                attachments: [
+                  { type: "ring", y: -94, reach: 82, ring_width: 66 },
+                  { type: "clamp", y: -234, reach: 82, jaw_radius: 10 },
+                ],
+              },
+            },
+            { id: "condenser", type: "condenser", align: { anchor: "inlet", to: "flask.sidearm_tip", dx: 7.5, dy: 2.4 }, params: { length: 156, tilt_deg: 18, kind: "straight" } },
+            {
+              id: "stand_r",
+              type: "retort_stand",
+              align: { anchor: "attach_0", to: "condenser.center" },
+              params: { base_width: 116, rod_height: 230, rod_side: "right", attachments: [{ type: "clamp", y: -158, reach: 52, jaw_radius: 6 }] },
+            },
+            { id: "receiver", type: "conical_flask", align: { anchor: "mouth", to: "condenser.outlet", dx: 32, dy: 55 }, params: { base_width: 68, height: 96, neck_width: 22, neck_height: 24, liquid_level: 0.22 } },
+          ],
+          tubes: [
+            { points: ["flask.sidearm_tip", "condenser.inlet"], rubber_joint_at: [0] },
+            { points: ["condenser.outlet", { anchor: "condenser.outlet", dx: 22, dy: 8 }, { anchor: "receiver.mouth", dx: 0, dy: 14 }], corner_radius: 8, rubber_joint_at: [0] },
+          ],
+          callouts: [
+            { target: "condenser.water_in", text: "进水", direction: "left", length: 22, elbow_dy: 8, font_size: 12.5 },
+            { target: "condenser.water_out", text: "出水", direction: "left", length: 22, elbow_dy: -8, font_size: 12.5 },
+          ],
+        };
+      },
+    },
+    {
+      id: "gas_solid_heat",
+      name: "固固加热制气（排水集气）",
+      desc: "管口略向下倾斜试管 + 铁架台 + 酒精灯 + 水槽排水集气",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "tube", type: "test_tube", x: 260, y: 185, params: { width: 22, height: 118, tilt_deg: 100, solid_bottom: true, liquid_level: 0 } },
+            { id: "stand", type: "retort_stand", x: 183, y: 316, params: { base_width: 186, rod_height: 195, rod_side: "left", attachments: [{ type: "clamp", y: -138, reach: 112, jaw_radius: 9 }] } },
+            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "tube.bottom", dx: 18, dy: 140 }, params: { lit: true, scale: 0.88 } },
+            { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "tube.mouth", dx: -6, dy: -1 }, params: { top_width: 24, bot_width: 19, height: 14, tilt_deg: 100 } },
+            { id: "trough", type: "water_trough", x: 405, y: 305, params: { width: 124, height: 56, water_level: 0.72 } },
+            { id: "bottle", type: "gas_bottle", align: { anchor: "mouth", to: "trough.inside_bottom", dy: -8 }, params: { width: 52, height: 88, inverted: true, with_glass_plate: false, liquid_level: 0.62 } },
+          ],
+          tubes: [
+            { points: ["stopper.top", { anchor: "stopper.top", dx: 34, dy: 6 }, { anchor: "trough.inside_bottom", dx: -40, dy: 2 }, { anchor: "bottle.mouth", dx: -2, dy: -4 }], corner_radius: 10 },
+          ],
+        };
+      },
+    },
+    {
+      id: "gas_solid_liquid",
+      name: "固液常温制气 + 洗气收集",
+      desc: "分液漏斗 + 锥形瓶 + 洗气瓶（长进短出）+ 集气瓶",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "flask", type: "conical_flask", x: 150, y: 320, params: { base_width: 88, height: 112, neck_width: 26, neck_height: 28, liquid_level: 0.32 } },
+            { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "flask.mouth", dy: 6 }, params: { top_width: 30, bot_width: 23, height: 16 } },
+            { id: "funnel", type: "separatory_funnel", align: { anchor: "stem_tip_center", to: "stopper.bottom", dx: -5, dy: 8 }, params: { shape: "pear", liquid_level: 0.45, two_layers: false, stem_length: 32 } },
+            { id: "wash", type: "wash_bottle", x: 285, y: 320, params: { width: 68, height: 104, liquid_level: 0.45, flow: "left_to_right" } },
+            { id: "bottle", type: "gas_bottle", x: 400, y: 320, params: { width: 54, height: 92, with_glass_plate: false, liquid_level: 0 } },
+          ],
+          tubes: [
+            { points: [{ anchor: "stopper.top", dx: 6, dy: 10 }, { anchor: "stopper.top", dx: 6, dy: -18 }, { anchor: "wash.inlet_top", dx: 0, dy: -16 }, "wash.inlet_top"], corner_radius: 8 },
+            { points: ["wash.outlet_top", { anchor: "wash.outlet_top", dx: 0, dy: -16 }, { anchor: "bottle.inside_bottom", dx: 0, dy: -118 }, "bottle.inside_bottom"], corner_radius: 8 },
+          ],
+        };
+      },
+    },
+    {
+      id: "titration",
+      name: "酸碱中和滴定",
+      desc: "铁架台 + 蝴蝶夹 + 酸式/碱式滴定管 + 锥形瓶",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "burette", type: "burette", x: 260, y: 170, params: { kind: "acid", height: 168, liquid_level: 0.65 } },
+            { id: "flask", type: "conical_flask", align: { anchor: "mouth", to: "burette.tip", dy: -8 }, params: { base_width: 84, height: 106, neck_width: 24, neck_height: 26, liquid_level: 0.28 } },
+            { id: "stand", type: "retort_stand", align: { anchor: "base_top", to: "flask.base_center", dx: -25, dy: 0 }, params: { base_width: 175, rod_height: 268, rod_side: "left", attachments: [{ type: "clamp", y: -195, reach: 88, jaw_radius: 5.5 }] } },
+          ],
+        };
+      },
+    },
+  ];
+
+  global.ChemPresets = { PRESETS, resolveSpecToSceneState };
+})(window);

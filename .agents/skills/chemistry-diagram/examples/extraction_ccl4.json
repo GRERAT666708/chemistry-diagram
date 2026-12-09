@@ -1,0 +1,73 @@
+{
+  "theme": "exam-bw",
+  "background": "white",
+  "padding": 16,
+  "parts": [
+    {
+      "id": "funnel",
+      "type": "separatory_funnel",
+      "x": 220,
+      "y": 120,
+      "params": {
+        "shape": "pear",
+        "with_stopper": true,
+        "stopcock_open": false,
+        "liquid_level": 0.30,
+        "two_layers": true,
+        "interface_frac": 0.60,
+        "stem_length": 58
+      }
+    },
+    {
+      "id": "beaker",
+      "type": "beaker",
+      "align": {
+        "anchor": "inner_right_wall",
+        "to": "funnel.stem_tip",
+        "dx": 0.5,
+        "dy": -18
+      },
+      "params": {
+        "width": 82,
+        "height": 94,
+        "spout": "left",
+        "liquid_level": 0.22
+      }
+    },
+    {
+      "id": "stand",
+      "type": "retort_stand",
+      "align": {
+        "anchor": "base_top",
+        "to": "beaker.base_center",
+        "dx": -24,
+        "dy": 0
+      },
+      "params": {
+        "base_width": 186,
+        "rod_height": 242,
+        "rod_side": "left",
+        "attachments": [
+          {
+            "type": "ring",
+            "y": -157.3,
+            "reach": 96,
+            "ring_width": 54
+          }
+        ]
+      }
+    }
+  ],
+  "callouts": [
+    {
+      "target": {
+        "anchor": "funnel.lower_liquid_mid",
+        "dx": 8,
+        "dy": 0
+      },
+      "text": "CCl_4",
+      "direction": "right",
+      "length": 40
+    }
+  ]
+}

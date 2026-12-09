@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>化学试卷仪器图例编辑器 — ChemDiagram Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Toolbar -->
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 3h8M11 3v6l-5.5 11.5A3 3 0 0 0 8.2 25h11.6a3 3 0 0 0 2.7-4.5L17 9V3"/>
+          <path d="M8.5 17h11" stroke-dasharray="3 2"/>
+        </svg>
+        <div>
+          <h1>化学试卷仪器图例编辑器</h1>
+          <span class="subtitle">黑白印刷矢量 · 拖拽拼装 · 有机结构式 · SVG / PNG 导出</span>
+        </div>
+      </div>
+
+      <div class="toolbar-group" id="toolbar-tools" role="toolbar" aria-label="绘图工具">
+        <button class="tool-btn active" data-tool="select" title="选择与拖动 (V)">
+          <span class="ico">⌖</span> 选择
+        </button>
+        <button class="tool-btn" data-tool="tube" title="绘制双线导气管 (T)">
+          <span class="ico">⟋</span> 导气管
+        </button>
+        <button class="tool-btn" data-tool="callout" title="添加引线标注 (C)">
+          <span class="ico">⤏</span> 引线
+        </button>
+        <button class="tool-btn" data-tool="label" title="添加序号/纯文字 (L)">
+          <span class="ico">①</span> 文字
+        </button>
+        <button id="btn-open-mol" class="tool-btn mol-entry-btn" title="打开有机物结构式画板 (M)">
+          <span class="ico">⬡</span> 结构式
+        </button>
+      </div>
+
+      <div class="toolbar-group" id="toolbar-actions">
+        <button id="btn-undo" class="icon-btn" title="撤销 (Ctrl/Cmd+Z)">↶<span class="hide-sm"> 撤销</span></button>
+        <button id="btn-redo" class="icon-btn" title="重做 (Ctrl/Cmd+Y)">↷<span class="hide-sm"> 重做</span></button>
+        <button id="btn-snap" class="icon-btn active" title="锚点智能吸附">🧲<span class="hide-sm"> 吸附</span></button>
+        <button id="btn-grid" class="icon-btn active" title="显示辅助网格">⊞<span class="hide-sm"> 网格</span></button>
+        <button id="btn-clear" class="icon-btn danger" title="清空画布">清空</button>
+        <button id="btn-start-tour" class="icon-btn" title="查看新手操作引导">？<span class="hide-sm"> 引导</span></button>
+      </div>
+
+      <div class="toolbar-group export-group" id="toolbar-export">
+        <select id="select-theme" title="渲染风格">
+          <option value="exam-bw">黑白试卷线稿</option>
+          <option value="slide-tint">教学浅色高亮</option>
+        </select>
+        <select id="select-bg" title="导出背景">
+          <option value="white">白底</option>
+          <option value="transparent">透明底</option>
+        </select>
+        <button id="btn-copy-png" class="action-btn secondary hide-sm" title="复制高清 PNG 到剪贴板（可直接粘贴到 Word/WPS）">复制图片</button>
+        <button id="btn-export-svg" class="action-btn secondary hide-sm">导出 SVG</button>
+        <button id="btn-export-png" class="action-btn primary">导出 PNG</button>
+      </div>
+    </header>
+
+    <!-- Mobile backdrop for bottom sheets -->
+    <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
+
+    <!-- Main 3-Pane Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar / Mobile Bottom Sheet: Presets & Apparatus Library -->
+      <aside id="sidebar-left" class="sidebar-left">
+        <div class="mobile-sheet-head">
+          <span class="sheet-grabber"></span>
+          <button id="btn-close-left-sheet" class="sheet-close-btn">完成</button>
+        </div>
+        <div class="panel-tabs">
+          <button class="tab-btn active" data-tab="apparatus">仪器组件库</button>
+          <button class="tab-btn" data-tab="presets">经典装置预设</button>
+        </div>
+
+        <div id="tab-apparatus" class="tab-panel active">
+          <div class="search-box">
+            <input id="apparatus-search" type="search" placeholder="搜索仪器，如：分液漏斗、烧杯、试管..." />
+          </div>
+          <div id="palette-list" class="palette-list"></div>
+        </div>
+
+        <div id="tab-presets" class="tab-panel">
+          <p class="panel-hint">点击一键载入经典实验装置，载入后可继续任意拖动、增删或修改标注。</p>
+          <div id="preset-list" class="preset-list"></div>
+          <div class="io-actions">
+            <button id="btn-export-json" class="small-btn">保存 JSON 工程</button>
+            <label class="small-btn file-label">
+              导入 JSON
+              <input id="input-import-json" type="file" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Center: Interactive SVG Canvas -->
+      <section class="canvas-area">
+        <div id="mode-banner" class="mode-banner hidden"></div>
+        <div id="canvas-viewport" class="canvas-viewport">
+          <svg id="editor-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="canvas-statusbar">
+          <span id="status-coords">X: 0, Y: 0</span>
+          <span id="status-hint">提示：拖入仪器后靠近接口自动吸附；双指可缩放画布</span>
+          <div class="zoom-controls">
+            <button id="btn-zoom-out" title="缩小">−</button>
+            <span id="zoom-label">100%</span>
+            <button id="btn-zoom-in" title="放大">+</button>
+            <button id="btn-zoom-reset" title="重置视图">1:1</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Sidebar / Mobile Bottom Sheet: Properties Inspector -->
+      <aside id="sidebar-right" class="sidebar-right">
+        <div class="mobile-sheet-head">
+          <span class="sheet-grabber"></span>
+          <button id="btn-close-right-sheet" class="sheet-close-btn">完成</button>
+        </div>
+        <div class="inspector-header">
+          <h2>属性检查器</h2>
+          <span id="inspector-badge" class="badge">未选中</span>
+        </div>
+        <div id="inspector-body" class="inspector-body"></div>
+      </aside>
+    </main>
+
+    <!-- Mobile Bottom Action Bar (<= 768px) -->
+    <nav id="mobile-bottom-bar" class="mobile-bottom-bar" aria-label="移动端操作栏">
+      <button class="mb-btn" data-mb="apparatus"><span>🧪</span><em>仪器库</em></button>
+      <button class="mb-btn" data-mb="presets"><span>📐</span><em>预设</em></button>
+      <button class="mb-btn" data-mb="molecule"><span>⬡</span><em>结构式</em></button>
+      <button class="mb-btn" data-mb="inspector"><span>⚙</span><em>属性</em></button>
+      <button class="mb-btn primary" data-mb="export"><span>⬇</span><em>导出</em></button>
+    </nav>
+  </div>
+
+  <!-- ChemDraw-style Organic Molecule Sketchpad Modal -->
+  <div id="mol-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="有机物结构式画板">
+    <div class="modal-card mol-modal-card">
+      <div class="modal-head">
+        <h3>⬡ 有机物结构式画板（结构简式 / 键线式）</h3>
+        <button id="mol-close-btn" class="icon-btn">✕</button>
+      </div>
+      <div class="mol-quickbar">
+        <select id="mol-preset-select" title="常用有机物"></select>
+        <div class="mol-parse-box">
+          <input id="mol-text-input" type="text" placeholder="速成输入，如 Ph-OH 或 CH3-CH(CH3)-COOH" />
+          <button id="mol-parse-btn" class="action-btn secondary">生成结构</button>
+        </div>
+        <select id="mol-style-select" title="显示风格">
+          <option value="condensed">结构简式 (显式CH₃)</option>
+          <option value="skeletal">键线式 (隐藏碳氢)</option>
+        </select>
+      </div>
+      <div class="mol-toolbar">
+        <button class="mol-tool-btn active" data-mtool="bond1">／ 单键</button>
+        <button class="mol-tool-btn" data-mtool="bond2">＝ 双键</button>
+        <button class="mol-tool-btn" data-mtool="bond3">≡ 叁键</button>
+        <button class="mol-tool-btn" data-mtool="benzene">⬡ 苯环</button>
+        <button class="mol-tool-btn" data-mtool="cyclohexane">⬡ 环己烷</button>
+        <button class="mol-tool-btn" data-mtool="cyclopentane">⬠ 环戊烷</button>
+        <button class="mol-tool-btn" data-mtool="label">Aa 改基团</button>
+        <button class="mol-tool-btn" data-mtool="erase">⌫ 擦除</button>
+        <button id="mol-undo-btn" class="small-btn">↶ 撤销</button>
+        <button id="mol-clear-btn" class="small-btn">清空</button>
+      </div>
+      <div class="mol-pad-wrap">
+        <svg id="mol-pad-svg" viewBox="-180 -125 360 250" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="mol-pad-hint">在原子或空白处点按拖拽可按 30° 角接键；点已有键可切换单/双/叁键；先选下方基团再点原子即可替换</div>
+      </div>
+      <div class="mol-groups-bar">
+        <div id="mol-group-chips" class="mol-group-chips"></div>
+        <input id="mol-custom-group" type="text" placeholder="自定义基团如 C_2H_5" value="OH" />
+      </div>
+      <div class="modal-foot">
+        <button id="mol-cancel-btn" class="action-btn secondary">取消</button>
+        <button id="mol-insert-btn" class="action-btn primary">插入到画布</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile / High-Res PNG Export Preview Modal -->
+  <div id="png-preview-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="导出高清图预览">
+    <div class="modal-card png-preview-card">
+      <div class="modal-head">
+        <h3>高清试卷图已生成（3x 印刷级）</h3>
+        <button id="png-preview-close" class="icon-btn">✕</button>
+      </div>
+      <div class="png-preview-body">
+        <p class="png-tip">手机端 / 微信内请<strong>长按下方图片</strong>选择「保存到相册」或「转发」，电脑端也可点击下方按钮保存。</p>
+        <div class="png-frame">
+          <img id="png-preview-img" alt="化学仪器图例导出预览" />
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="png-download-svg-btn" class="action-btn secondary">下载 SVG</button>
+        <button id="png-download-btn" class="action-btn primary">下载 PNG 文件</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Spotlight Onboarding Tour -->
+  <div id="tour-overlay" class="tour-overlay hidden" aria-live="polite">
+    <div id="tour-spotlight" class="tour-spotlight"></div>
+    <div id="tour-tooltip" class="tour-tooltip">
+      <div class="tour-step-tag" id="tour-step-tag">1 / 4</div>
+      <h4 id="tour-title"></h4>
+      <p id="tour-desc"></p>
+      <div class="tour-actions">
+        <button id="tour-skip" class="small-btn">跳过引导</button>
+        <div class="tour-nav">
+          <button id="tour-prev" class="small-btn">上一步</button>
+          <button id="tour-next" class="action-btn primary">下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Scripts (non-ESM so file:// works directly without CORS) -->
+  <script src="js/theme.js"></script>
+  <script src="js/svg-primitives.js"></script>
+  <script src="js/apparatus-lib.js"></script>
+  <script src="js/molecule.js"></script>
+  <script src="js/connectors.js"></script>
+  <script src="js/presets.js"></script>
+  <script src="js/exporter.js"></script>
+  <script src="js/molecule-editor.js"></script>
+  <script src="js/tour.js"></script>
+  <script src="js/editor.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+/main
+__pycache__/
+*.py[cod]
+.DS_Store
+output/
+_site/
+.vscode/
+.idea/
