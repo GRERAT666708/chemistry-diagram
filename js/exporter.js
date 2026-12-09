@@ -1,7 +1,7 @@
 (function (global) {
   "use strict";
 
-  const { LAYER_ORDER, fmt, elRect } = global.ChemSVG;
+  const { LAYER_ORDER, fmt, esc, elRect } = global.ChemSVG;
   const { getTheme } = global.ChemTheme;
   const { createApparatus } = global.ChemApparatus;
   const { buildMoleculePart } = global.ChemMolecule;
@@ -68,7 +68,73 @@
       }
     }
     lines.push("</svg>");
-    return { svgText: lines.join("\n"), width: w, height: h };
+    return { svgText: lines.join("\n"), width: w, height: h, viewBox: [xmin, ymin, w, h] };
+  }
+
+  function buildQuadExportSvg(quadPanels, themeName = "exam-bw", background = "white", layout = "2x2") {
+    const theme = getTheme(themeName);
+    const keys = ["A", "B", "C", "D"];
+    const cellW = 280;
+    const cellH = 240;
+    const pad = 16;
+    const cols = layout === "1x4" ? 4 : 2;
+    const rows = layout === "1x4" ? 1 : 2;
+    const totalW = cols * cellW;
+    const totalH = rows * cellH;
+
+    const lines = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(totalW)}" height="${fmt(totalH)}" viewBox="0 0 ${fmt(totalW)} ${fmt(totalH)}">`,
+    ];
+    if (background !== "transparent") {
+      lines.push(`  <g id="layer-background">${elRect(0, 0, totalW, totalH, "none", 0, theme.bgColor)}</g>`);
+    }
+
+    keys.forEach((key, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const ox = col * cellW;
+      const oy = row * cellH;
+      const panel = quadPanels[key] || { parts: [], molecules: [], tubes: [], callouts: [], labels: [] };
+      const pState = { themeName, background: "transparent", ...panel };
+      const items = renderSceneElements(pState, theme);
+
+      // Cell divider border (subtle light-gray or clean exam frame)
+      lines.push(`  <rect x="${fmt(ox + 0.5)}" y="${fmt(oy + 0.5)}" width="${fmt(cellW - 1)}" height="${fmt(cellH - 1)}" fill="none" stroke="#d1d5db" stroke-width="0.9"/>`);
+      // Bold exam option label A / B / C / D
+      lines.push(
+        `  <text x="${fmt(ox + 14)}" y="${fmt(oy + 24)}" font-family="${esc(theme.fontLatin)}" font-size="20" font-weight="bold" fill="${theme.strokeColor}">${key}</text>`
+      );
+
+      if (items.length > 0) {
+        const xmin = Math.min(...items.map((i) => i.bbox[0]));
+        const ymin = Math.min(...items.map((i) => i.bbox[1]));
+        const xmax = Math.max(...items.map((i) => i.bbox[2]));
+        const ymax = Math.max(...items.map((i) => i.bbox[3]));
+        const bw = Math.max(20, xmax - xmin);
+        const bh = Math.max(20, ymax - ymin);
+        const availW = cellW - pad * 2 - 12;
+        const availH = cellH - pad * 2 - 16;
+        const sc = Math.min(1.0, availW / bw, availH / bh);
+        const cx = ox + cellW * 0.5 + 4;
+        const cy = oy + cellH * 0.5 + 6;
+        const bcx = (xmin + xmax) * 0.5;
+        const bcy = (ymin + ymax) * 0.5;
+
+        const inner = [];
+        for (const lname of LAYER_ORDER) {
+          if (lname === "background") continue;
+          for (const item of items) {
+            if (item.layers[lname]) inner.push(...item.layers[lname]);
+          }
+        }
+        lines.push(
+          `  <g transform="translate(${fmt(cx)},${fmt(cy)}) scale(${fmt(sc)}) translate(${fmt(-bcx)},${fmt(-bcy)})">${inner.join("")}</g>`
+        );
+      }
+    });
+
+    lines.push("</svg>");
+    return { svgText: lines.join("\n"), width: totalW, height: totalH };
   }
 
   function svgToPngBlob(svgText, width, height, scale = 3, background = "white") {
@@ -176,6 +242,7 @@
   global.ChemExporter = {
     renderSceneElements,
     buildExportSvg,
+    buildQuadExportSvg,
     svgToPngBlob,
     downloadBlob,
     buildCompatibleJson,

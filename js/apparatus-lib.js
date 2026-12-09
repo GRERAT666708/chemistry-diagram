@@ -368,6 +368,8 @@
     const neckH = Number(p.neck_h ?? (sidearm ? 54 : 42));
     const sidearmSide = p.sidearm_side || "right";
     const liq = Number(p.liquid_level ?? 0.35);
+    const inverted = Boolean(p.inverted);
+    const fountain = Boolean(p.fountain);
 
     const hn = neckW / 2;
     let cy = -bulbR;
@@ -403,7 +405,7 @@
     }
 
     let yLiq = 0;
-    if (liq > 0.02) {
+    if (liq > 0.02 && !inverted) {
       yLiq = -bulbR * 2 * Math.min(0.7, liq);
       const sw = (yy) => {
         if (yy < sy) return [-hn + 1, hn - 1];
@@ -412,6 +414,14 @@
         return [-dx + 1.2, dx - 1.2];
       };
       L.liquid.push(...renderLiquidRegion(sw, yLiq, -1.8, theme, { tint: theme.liquidTint1 }));
+    }
+    if (fountain) {
+      // Fountain spray curves inside flask (drawn in local upright coords before 180 flip -> goes toward dome)
+      L.glass_detail.push(elPath(`M 0,${fmt(sy + 4)} L 0,${fmt(cy - 6)}`, sc, 1.1, "none", { dasharray: "3,2" }));
+      L.glass_detail.push(elPath(`M 0,${fmt(cy - 6)} Q ${fmt(-14)},${fmt(cy - 18)} ${fmt(-22)},${fmt(cy + 8)}`, sc, 1.0, "none", { dasharray: "3,2" }));
+      L.glass_detail.push(elPath(`M 0,${fmt(cy - 6)} Q ${fmt(14)},${fmt(cy - 18)} ${fmt(22)},${fmt(cy + 8)}`, sc, 1.0, "none", { dasharray: "3,2" }));
+      L.glass_detail.push(elPath(`M 0,${fmt(cy - 6)} Q ${fmt(-7)},${fmt(cy - 22)} ${fmt(-11)},${fmt(cy + 14)}`, sc, 0.9, "none", { dasharray: "2,2" }));
+      L.glass_detail.push(elPath(`M 0,${fmt(cy - 6)} Q ${fmt(7)},${fmt(cy - 22)} ${fmt(11)},${fmt(cy + 14)}`, sc, 0.9, "none", { dasharray: "2,2" }));
     }
 
     const anchors = {
@@ -427,7 +437,7 @@
       anchors.sidearm_tip = saTip;
       xmax = Math.max(xmax, Math.abs(saTip[0]) + 4);
     }
-    return finalizePart(partType, L, anchors, [-bulbR - 2, topY - 2, xmax, 2], x, y);
+    return finalizePart(partType, L, anchors, [-bulbR - 2, topY - 2, xmax, 2], x, y, inverted ? 180 : 0);
   }
 
   // 11. 蒸发皿
@@ -598,6 +608,7 @@
     const sc = theme.strokeColor, sm = theme.strokeMain, st = theme.strokeThin;
     const cupW = Number(p.cup_width ?? 54), cupH = Number(p.cup_height ?? 42), stemLen = Number(p.stem_length ?? 52);
     const filterPaper = p.filter_paper !== false;
+    const inverted = Boolean(p.inverted);
     const hw = cupW / 2, stemHw = 3, topY = -cupH * 0.55, coneBot = cupH * 0.45, stemEnd = coneBot + stemLen;
 
     const d =
@@ -623,10 +634,11 @@
     return finalizePart(
       "funnel",
       L,
-      { top_center: [0, topY], rim_left: [-hw, topY], rim_right: [hw, topY], clamp_waist: [0, 0], stem_tip: [stemHw, stemEnd] },
+      { top_center: [0, topY], rim_left: [-hw, topY], rim_right: [hw, topY], clamp_waist: [0, 0], stem_tip: [stemHw, stemEnd], stem_tip_center: [0, stemEnd] },
       [-hw - 2, topY - 2, hw + 2, stemEnd + 2],
       x,
-      y
+      y,
+      inverted ? 180 : 0
     );
   }
 
@@ -888,6 +900,153 @@
     return finalizePart("rubber_stopper", L, { bottom: [0, 0], top: [0, -h], center: [0, -h * 0.5] }, [-ht - 1, -h - 1, ht + 1, 1], x, y, tilt);
   }
 
+  // 28. 启普发生器
+  function buildKippGenerator(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain, st = theme.strokeThin;
+    const solid = p.solid !== false;
+    const liq = Number(p.liquid_level ?? 0.35);
+
+    // Bottom hemisphere + waist + middle bulb + top neck (base_center at (0,0))
+    const dBody =
+      `M -24,0 L 24,0 Q 38,-6 38,-28 Q 38,-48 20,-54 ` +
+      `C 40,-64 42,-104 16,-116 L 16,-132 L -16,-132 L -16,-116 ` +
+      `C -42,-104 -40,-64 -20,-54 Q -38,-48 -38,-28 Q -38,-6 -24,0 Z`;
+    L.glass_body.push(elPath(dBody, sc, sm, theme.glassFill));
+
+    // Top spherical funnel inserted down into bottom bulb
+    const dFunnel =
+      `M -12,-132 C -34,-142 -36,-184 -10,-196 L -10,-206 L 10,-206 L 10,-196 ` +
+      `C 36,-184 34,-142 12,-132 L 4,-120 L 4,-14 L -4,-14 L -4,-120 Z`;
+    L.glass_detail.push(elPath(dFunnel, sc, sm, theme.occlusionFill));
+    // Rubber gasket at neck
+    L.connectors.push(elRect(-16, -135, 32, 6, sc, st, theme.rubberFill));
+    // Perforated baffle at waist
+    L.glass_detail.push(elLine(-19, -54, 19, -54, sc, st, "4,3"));
+
+    // Solid particles in middle bulb
+    if (solid) {
+      L.liquid.push(...renderGranules(() => [-26, 26], -92, -57, theme, 2, 7.5));
+    }
+    // Liquid in bottom reservoir
+    if (liq > 0.05) {
+      const yLiq = -46 * Math.min(0.85, liq);
+      L.liquid.push(...renderLiquidRegion(() => [-33, 33], yLiq, -4, theme, { tint: theme.liquidTint1 }));
+    }
+
+    // Side outlet with stopcock at right of middle bulb
+    L.connectors.push(elRect(37, -86, 28, 4.5, sc, st, theme.occlusionFill));
+    L.glass_detail.push(elRect(48, -90, 8, 12, sc, st, theme.occlusionFill));
+    L.glass_detail.push(elLine(52, -94, 52, -74, sc, sm));
+
+    return finalizePart(
+      "kipp_generator",
+      L,
+      { base_center: [0, 0], top: [0, -206], outlet: [65, -83.8] },
+      [-42, -208, 68, 2],
+      x,
+      y
+    );
+  }
+
+  // 29. 水浴加热烧杯 (水浴锅)
+  function buildWaterBath(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const width = Number(p.width ?? 108), height = Number(p.height ?? 92), wl = Number(p.water_level ?? 0.65);
+    const hw = width / 2, topY = -height, r = 8;
+    const d =
+      `M ${fmt(-hw - 5)},${fmt(topY)} Q ${fmt(-hw)},${fmt(topY + 2)} ${fmt(-hw)},${fmt(topY + 8)} ` +
+      `L ${fmt(-hw)},${fmt(-r)} Q ${fmt(-hw)},0 ${fmt(-hw + r)},0 L ${fmt(hw - r)},0 ` +
+      `Q ${fmt(hw)},0 ${fmt(hw)},${fmt(-r)} L ${fmt(hw)},${fmt(topY + 6)} Q ${fmt(hw)},${fmt(topY + 1)} ${fmt(hw + 4)},${fmt(topY)}`;
+    L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
+    const yLiq = -height * Math.min(0.85, wl);
+    L.liquid.push(...renderLiquidRegion(() => [-hw + 1.5, hw - 1.5], yLiq, -2, theme, { rowStep: 6, tint: theme.liquidTint1 }));
+    return finalizePart(
+      "water_bath",
+      L,
+      { base_center: [0, 0], top_center: [0, topY], water_surface: [0, yLiq], inner_center: [0, -height * 0.45] },
+      [-hw - 6, topY - 2, hw + 6, 2],
+      x,
+      y
+    );
+  }
+
+  // 30. 电流表 / 电源符号 (用于原电池/电解池)
+  function buildAmmeter(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const kind = p.kind || "G"; // G | A | V | power
+    const r = 18;
+    if (kind === "power") {
+      // DC power source symbol (long + short plates)
+      L.connectors.push(elLine(-26, 0, -5, 0, sc, sm));
+      L.connectors.push(elLine(-5, -14, -5, 14, sc, 1.8));
+      L.connectors.push(elLine(5, -8, 5, 8, sc, 2.6));
+      L.connectors.push(elLine(5, 0, 26, 0, sc, sm));
+      L.annotations.push(global.ChemSVG.formatChemicalText("+", -13, -12, theme, "middle", 13));
+      L.annotations.push(global.ChemSVG.formatChemicalText("-", 13, -12, theme, "middle", 14));
+    } else {
+      L.connectors.push(elLine(-r - 12, 0, -r, 0, sc, sm));
+      L.connectors.push(elLine(r, 0, r + 12, 0, sc, sm));
+      L.glass_body.push(elCircle(0, 0, r, sc, sm, theme.occlusionFill));
+      L.annotations.push(global.ChemSVG.formatChemicalText(kind, 0, 0, theme, "middle", 16));
+    }
+    return finalizePart("ammeter", L, { center: [0, 0], left_term: [-r - 12, 0], right_term: [r + 12, 0] }, [-r - 14, -r - 2, r + 14, r + 2], x, y);
+  }
+
+  // 31. 电极板 / 石墨棒
+  function buildElectrode(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const w = Number(p.width ?? 10), h = Number(p.height ?? 92), filled = p.filled !== false;
+    L.connectors.push(elRect(-w / 2, 0, w, h, sc, sm, filled ? theme.rubberFill : theme.occlusionFill, 1));
+    // Binding terminal screw on top
+    L.glass_detail.push(elCircle(0, -3, 3, sc, 1.2, theme.occlusionFill));
+    return finalizePart("electrode", L, { top: [0, -3], mid: [0, h * 0.5], bottom: [0, h] }, [-w / 2 - 2, -6, w / 2 + 2, h + 2], x, y);
+  }
+
+  // 32. 止水夹 / 弹簧夹
+  function buildPinchClamp(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const tilt = Number(p.tilt_deg ?? 0);
+    L.stand_front.push(elRect(-7, -4, 14, 8, sc, sm, theme.occlusionFill, 1.5));
+    L.stand_front.push(elLine(-7, -4, -14, -9, sc, sm));
+    L.stand_front.push(elLine(-7, 4, -14, 9, sc, sm));
+    L.stand_front.push(elCircle(0, 0, 2, sc, 1, sc));
+    return finalizePart("pinch_clamp", L, { center: [0, 0] }, [-15, -10, 8, 10], x, y, tilt);
+  }
+
+  // 33. 气流 / 液流方向箭头
+  function buildGasArrow(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const len = Number(p.length ?? 36), tilt = Number(p.tilt_deg ?? 0);
+    const hl = len / 2;
+    L.annotations.push(elLine(-hl, 0, hl - 2, 0, sc, sm));
+    L.annotations.push(elPolygon([[hl, 0], [hl - 8, -4.5], [hl - 6, 0], [hl - 8, 4.5]], sc, 1.1, sc));
+    return finalizePart("gas_arrow", L, { center: [0, 0], start: [-hl, 0], tip: [hl, 0] }, [-hl - 2, -6, hl + 2, 6], x, y, tilt);
+  }
+
+  // 34. 上升气泡群
+  function buildBubbles(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor;
+    const count = Number(p.count ?? 4);
+    const coords = [
+      [0, 0, 2.0],
+      [-4, -8, 2.5],
+      [3, -15, 2.8],
+      [-2, -24, 3.2],
+      [4, -32, 2.4],
+    ].slice(0, Math.max(2, Math.min(5, count)));
+    for (const [bx, by, br] of coords) {
+      L.glass_detail.push(elCircle(bx, by, br, sc, 1.1, theme.occlusionFill));
+    }
+    return finalizePart("bubbles", L, { bottom: [0, 2], center: [0, -14] }, [-8, -36, 8, 4], x, y);
+  }
+
   const BUILDERS = {
     retort_stand: buildRetortStand,
     alcohol_lamp: buildAlcoholLamp,
@@ -916,6 +1075,13 @@
     thermometer: buildThermometer,
     glass_rod: buildGlassRod,
     rubber_stopper: buildRubberStopper,
+    kipp_generator: buildKippGenerator,
+    water_bath: buildWaterBath,
+    ammeter: buildAmmeter,
+    electrode: buildElectrode,
+    pinch_clamp: buildPinchClamp,
+    gas_arrow: buildGasArrow,
+    bubbles: buildBubbles,
   };
 
   // Catalog metadata & inspector parameter schemas
@@ -983,11 +1149,13 @@
           ],
         },
         {
-          type: "round_flask", label: "圆底烧瓶", defaults: { bulb_r: 40, neck_h: 42, liquid_level: 0.35 },
+          type: "round_flask", label: "圆底烧瓶", defaults: { bulb_r: 40, neck_h: 42, liquid_level: 0.35, inverted: false, fountain: false },
           schema: [
             { key: "bulb_r", label: "球部半径", type: "range", min: 26, max: 54, step: 2 },
             { key: "neck_h", label: "瓶颈高度", type: "range", min: 26, max: 70, step: 2 },
             { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.68, step: 0.05 },
+            { key: "inverted", label: "倒置喷泉口", type: "boolean" },
+            { key: "fountain", label: "喷泉喷射效果", type: "boolean" },
           ],
         },
         {
@@ -1041,9 +1209,10 @@
           ],
         },
         {
-          type: "funnel", label: "普通漏斗", defaults: { cup_width: 54, cup_height: 42, stem_length: 52, filter_paper: true },
+          type: "funnel", label: "普通漏斗", defaults: { cup_width: 54, cup_height: 42, stem_length: 52, filter_paper: true, inverted: false },
           schema: [
             { key: "filter_paper", label: "滤纸与滤液", type: "boolean" },
+            { key: "inverted", label: "倒扣防倒吸", type: "boolean" },
             { key: "stem_length", label: "颈长", type: "range", min: 26, max: 80, step: 2 },
           ],
         },
@@ -1142,6 +1311,52 @@
             { key: "bot_width", label: "底宽", type: "range", min: 12, max: 36, step: 2 },
             { key: "tilt_deg", label: "旋转角度", type: "range", min: -180, max: 180, step: 5 },
           ],
+        },
+        {
+          type: "pinch_clamp", label: "止水夹", defaults: { tilt_deg: 0 },
+          schema: [{ key: "tilt_deg", label: "角度", type: "range", min: -180, max: 180, step: 15 }],
+        },
+        {
+          type: "gas_arrow", label: "气流箭头", defaults: { length: 36, tilt_deg: 0 },
+          schema: [
+            { key: "length", label: "长度", type: "range", min: 20, max: 70, step: 4 },
+            { key: "tilt_deg", label: "方向角", type: "range", min: -180, max: 180, step: 15 },
+          ],
+        },
+        {
+          type: "bubbles", label: "气泡群", defaults: { count: 4 },
+          schema: [{ key: "count", label: "气泡数量", type: "range", min: 2, max: 5, step: 1 }],
+        },
+      ],
+    },
+    {
+      category: "特殊反应与电化学",
+      items: [
+        {
+          type: "kipp_generator", label: "启普发生器", defaults: { solid: true, liquid_level: 0.35 },
+          schema: [
+            { key: "solid", label: "块状固体", type: "boolean" },
+            { key: "liquid_level", label: "酸液高度", type: "range", min: 0, max: 0.8, step: 0.05 },
+          ],
+        },
+        {
+          type: "water_bath", label: "水浴锅", defaults: { width: 108, height: 92, water_level: 0.65 },
+          schema: [
+            { key: "width", label: "杯宽", type: "range", min: 76, max: 150, step: 4 },
+            { key: "water_level", label: "水浴液面", type: "range", min: 0.25, max: 0.85, step: 0.05 },
+          ],
+        },
+        {
+          type: "electrode", label: "电极板/棒", defaults: { width: 10, height: 92, filled: true },
+          schema: [
+            { key: "width", label: "极板宽度", type: "range", min: 6, max: 18, step: 2 },
+            { key: "height", label: "高度", type: "range", min: 56, max: 120, step: 4 },
+            { key: "filled", label: "实心阴影", type: "boolean" },
+          ],
+        },
+        {
+          type: "ammeter", label: "电流计/电源", defaults: { kind: "G" },
+          schema: [{ key: "kind", label: "仪表/电源", type: "select", options: [["G", "灵敏电流计 G"], ["A", "电流表 A"], ["V", "电压表 V"], ["power", "直流电源 +/-"]] }],
         },
       ],
     },

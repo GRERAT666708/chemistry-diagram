@@ -242,6 +242,95 @@
         };
       },
     },
+    {
+      id: "fountain_experiment",
+      name: "氨气 / HCl 喷泉实验",
+      desc: "倒置圆底烧瓶 + 止水夹 + 胶头滴管 + 烧杯",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "flask", type: "round_flask", x: 260, y: 80, params: { bulb_r: 40, neck_w: 22, neck_h: 44, inverted: true, fountain: true, liquid_level: 0 } },
+            { id: "stopper", type: "rubber_stopper", align: { anchor: "top", to: "flask.mouth", dy: -8 }, params: { top_width: 24, bot_width: 28, height: 16 } },
+            { id: "beaker", type: "beaker", align: { anchor: "top_center", to: "flask.mouth", dx: 20, dy: 64 }, params: { width: 88, height: 92, spout: "left", liquid_level: 0.55 } },
+            { id: "clamp", type: "pinch_clamp", align: { anchor: "center", to: "flask.mouth", dx: 0, dy: 30 }, params: { tilt_deg: 0 } },
+            {
+              id: "stand",
+              type: "retort_stand",
+              align: { anchor: "base_top", to: "beaker.base_center", dx: -44, dy: 0 },
+              params: { base_width: 184, rod_height: 270, rod_side: "left", attachments: [{ type: "clamp", y: -182, reach: 110, jaw_radius: 10 }] },
+            },
+          ],
+          tubes: [
+            { points: [{ anchor: "flask.mouth", dx: -4, dy: -16 }, { anchor: "beaker.liquid_surface", dx: -24, dy: 24 }], corner_radius: 6 },
+          ],
+          callouts: [
+            { target: { anchor: "flask.bulb_center", dx: 18, dy: -10 }, text: "NH_3", direction: "right", length: 34 },
+          ],
+        };
+      },
+    },
+    {
+      id: "galvanic_cell",
+      name: "铜锌原电池装置",
+      desc: "烧杯 + Zn/Cu 电极板 + 灵敏电流计 G + 稀硫酸",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "beaker", type: "beaker", x: 260, y: 310, params: { width: 108, height: 104, spout: "left", liquid_level: 0.62 } },
+            { id: "elec_l", type: "electrode", x: 230, y: 185, params: { width: 10, height: 98, filled: true } },
+            { id: "elec_r", type: "electrode", x: 290, y: 185, params: { width: 10, height: 98, filled: false } },
+            { id: "meter", type: "ammeter", x: 260, y: 132, params: { kind: "G" } },
+          ],
+          tubes: [
+            { points: ["elec_l.top", { anchor: "elec_l.top", dx: 0, dy: -50 }, "meter.left_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+            { points: ["elec_r.top", { anchor: "elec_r.top", dx: 0, dy: -50 }, "meter.right_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+          ],
+          labels: [
+            { target: { anchor: "elec_l.top", dx: -14, dy: 4 }, text: "Zn", anchor: "end" },
+            { target: { anchor: "elec_r.top", dx: 14, dy: 4 }, text: "Cu", anchor: "start" },
+          ],
+          callouts: [
+            { target: { anchor: "beaker.liquid_surface", dx: 16, dy: 16 }, text: "稀H_2SO_4", direction: "right", length: 44 },
+          ],
+        };
+      },
+    },
+    {
+      id: "water_bath_heating",
+      name: "水浴加热装置",
+      desc: "三脚架 + 石棉网 + 酒精灯 + 水浴锅 + 试管 + 温度计",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "lamp", type: "alcohol_lamp", x: 260, y: 330, params: { lit: true, scale: 0.85 } },
+            { id: "tripod", type: "tripod", x: 260, y: 330, params: { width: 104, height: 88 } },
+            { id: "gauze", type: "wire_gauze", align: { anchor: "bottom", to: "tripod.top_center" }, params: { width: 96 } },
+            { id: "bath", type: "water_bath", align: { anchor: "base_center", to: "gauze.top" }, params: { width: 106, height: 88, water_level: 0.68 } },
+            { id: "tube", type: "test_tube", align: { anchor: "bottom", to: "bath.base_center", dx: -12, dy: -14 }, params: { width: 22, height: 112, tilt_deg: 0, liquid_level: 0.35 } },
+            { id: "therm", type: "thermometer", align: { anchor: "bulb", to: "bath.water_surface", dx: 22, dy: 16 }, params: { length: 112, mercury_frac: 0.62 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "anti_suckback",
+      name: "防倒吸尾气吸收",
+      desc: "导气管 + 倒扣漏斗（边缘刚好接触液面）+ 烧杯",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "beaker", type: "beaker", x: 260, y: 310, params: { width: 96, height: 96, spout: "left", liquid_level: 0.38 } },
+            { id: "funnel", type: "funnel", align: { anchor: "top_center", to: "beaker.liquid_surface", dx: 0, dy: 0 }, params: { cup_width: 52, cup_height: 40, stem_length: 44, filter_paper: false, inverted: true } },
+          ],
+          tubes: [
+            { points: [{ anchor: "funnel.stem_tip_center", dx: -40, dy: -36 }, { anchor: "funnel.stem_tip_center", dx: 0, dy: -36 }, "funnel.stem_tip_center"], corner_radius: 6 },
+          ],
+          callouts: [
+            { target: { anchor: "beaker.liquid_surface", dx: 22, dy: 16 }, text: "NaOH溶液", direction: "right", length: 34 },
+          ],
+        };
+      },
+    },
   ];
 
   global.ChemPresets = { PRESETS, resolveSpecToSceneState };

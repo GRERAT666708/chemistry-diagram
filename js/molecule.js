@@ -3,7 +3,7 @@
 
   const { LAYER_ORDER, fmt, elCircle, elLine, formatChemicalText, parseFormulaRuns } = global.ChemSVG;
 
-  const BOND_LEN = 34;
+  const BOND_LEN = 36;
 
   function emptyLayers() {
     const obj = {};
@@ -33,11 +33,19 @@
     return String(s || "").replace(/[_^{}]/g, "");
   }
 
+  function isPlainCarbonLabel(clean) {
+    return clean === "C" || /^CH[123]?$/.test(clean) || /^H[123]?C$/.test(clean);
+  }
+
+  function isReactionSymbol(clean) {
+    return ["+", "→", "⇌", "=", "⟶", "⇄"].includes(clean);
+  }
+
   function estimateLabelSize(text, fs) {
     const runs = parseFormulaRuns(text);
     let w = 0;
     for (const r of runs) {
-      const mult = r.script === "normal" ? 0.64 : 0.48;
+      const mult = r.script === "normal" ? 0.62 : 0.46;
       for (const ch of r.text) {
         w += fs * (ch >= "\u4e00" && ch <= "\u9fff" ? 1.0 : mult);
       }
@@ -58,14 +66,16 @@
   function getEffectiveAtomLabel(atom, bonds, style, aromaticAtomIds) {
     const raw = (atom.label || "C").trim();
     const clean = stripSubMarkers(raw);
-    if ((atom.aromatic || (aromaticAtomIds && aromaticAtomIds.has(atom.id))) && (clean === "C" || atom.autoH)) {
+    if (isReactionSymbol(clean) || atom.isSymbol) {
+      return raw;
+    }
+    if ((atom.aromatic || (aromaticAtomIds && aromaticAtomIds.has(atom.id))) && isPlainCarbonLabel(clean)) {
       return "";
     }
     if (style === "skeletal") {
-      // Hide plain carbons in skeletal mode unless isolated single atom
       const deg = bonds.filter((b) => b.from === atom.id || b.to === atom.id).length;
-      if ((clean === "C" || atom.autoH) && deg > 0) return "";
-      if (clean === "C" && deg === 0) return "CH_4";
+      if ((isPlainCarbonLabel(clean) || atom.autoH) && deg > 0) return "";
+      if (isPlainCarbonLabel(clean) && deg === 0) return "CH_4";
       return raw;
     }
     // Condensed structural mode
@@ -81,6 +91,9 @@
 
   function getOrientedLabel(label, atom, atomsById, bonds) {
     if (!label) return { text: "", anchor: "middle", shiftX: 0 };
+    if (atom.isSymbol || isReactionSymbol(stripSubMarkers(label))) {
+      return { text: label, anchor: "middle", shiftX: 0 };
+    }
     const neigh = [];
     for (const b of bonds) {
       if (b.from === atom.id && atomsById[b.to]) neigh.push(atomsById[b.to]);
@@ -101,23 +114,42 @@
     return { text: label, anchor: "middle", shiftX: 0 };
   }
 
-  function trimSegmentByBox(p1, p2, box1, box2) {
+  function trimSegmentByBox(p1, p2, info1, box1, info2, box2) {
     const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
     const len = Math.hypot(dx, dy);
     if (len < 1e-3) return [p1, p2];
     const ux = dx / len, uy = dy / len;
 
-    function boxMargin(box) {
-      if (!box) return 0;
+    function boxMargin(info, box, sign) {
+      if (!box || !info || !info.text) return 0;
       const [bw, bh] = box;
-      const tx = Math.abs(ux) > 1e-4 ? (bw * 0.5 + 3.2) / Math.abs(ux) : 999;
-      const ty = Math.abs(uy) > 1e-4 ? (bh * 0.5 + 2.6) / Math.abs(uy) : 999;
-      return Math.min(len * 0.42, tx, ty);
+      // Anchor shift keeps bonded atom near endpoint; only trim along direction toward text body
+      let halfW = bw * 0.5;
+      if (info.anchor === "start") {
+        // Text extends to +x from (x - 5.5)
+        halfW = (ux * sign > 0) ? Math.max(4, bw - 5.5) : 5.5;
+      } else if (info.anchor === "end") {
+        // Text extends to -x from (x + 5.5)
+        halfW = (ux * sign < 0) ? Math.max(4, bw - 5.5) : 5.5;
+      }
+      const tx = Math.abs(ux) > 1e-4 ? (halfW + 3.0) / Math.abs(ux) : 999;
+      const ty = Math.abs(uy) > 1e-4 ? (bh * 0.5 + 2.4) / Math.abs(uy) : 999;
+      return Math.min(len * 0.44, tx, ty);
     }
 
-    const m1 = boxMargin(box1);
-    const m2 = boxMargin(box2);
-    if (m1 + m2 >= len - 2) return null;
+    const m1 = boxMargin(info1, box1, 1);
+    const m2 = boxMargin(info2, box2, -1);
+    if (m1 + m2 >= len - 4) {
+      // Keep a minimal visible bond stub so short bonds between wide groups never disappear
+      const mid = (m1 / Math.max(1, m1 + m2)) * (len - 6);
+      const s1 = Math.max(0, mid);
+      const s2 = Math.min(len, s1 + 6);
+      if (len < 6) return null;
+      return [
+        [p1[0] + ux * s1, p1[1] + uy * s1],
+        [p1[0] + ux * s2, p1[1] + uy * s2],
+      ];
+    }
     return [
       [p1[0] + ux * m1, p1[1] + uy * m1],
       [p2[0] - ux * m2, p2[1] - uy * m2],
@@ -130,6 +162,7 @@
     const bonds = (p.bonds || []).map((b) => ({ ...b }));
     const aromaticRings = (p.aromaticRings || []).map((r) => ({ ...r }));
     const style = p.style || "condensed";
+    const ringStyle = p.ringStyle || "circle"; // "circle" | "kekule"
     const scale = Number(p.scale ?? 1.0);
     const fs = 14 * scale;
     const sw = 1.45 * Math.max(0.85, scale);
@@ -143,7 +176,6 @@
       };
     }
 
-    // Center local coords around centroid
     const cx0 = (Math.min(...atoms.map((a) => a.x)) + Math.max(...atoms.map((a) => a.x))) * 0.5;
     const cy0 = (Math.min(...atoms.map((a) => a.y)) + Math.max(...atoms.map((a) => a.y))) * 0.5;
     const wAtoms = atoms.map((a) => ({
@@ -154,11 +186,22 @@
     const atomsById = {};
     for (const a of wAtoms) atomsById[a.id] = a;
 
-    // Resolve visible labels & sizes
     const aromaticAtomIds = new Set();
+    const aromaticBondOrder = new Map(); // bondKey -> 1 | 2 when ringStyle === 'kekule'
     for (const ring of aromaticRings) {
-      for (const id of ring.atomIds || []) aromaticAtomIds.add(id);
+      const ids = ring.atomIds || [];
+      for (const id of ids) aromaticAtomIds.add(id);
+      if (ringStyle === "kekule" && ids.length === 6) {
+        for (let i = 0; i < 6; i++) {
+          const u = ids[i], v = ids[(i + 1) % 6];
+          const k = u < v ? `${u}|${v}` : `${v}|${u}`;
+          if (!aromaticBondOrder.has(k)) {
+            aromaticBondOrder.set(k, i % 2 === 0 ? 2 : 1);
+          }
+        }
+      }
     }
+
     const labelMap = {};
     const boxMap = {};
     for (const a of wAtoms) {
@@ -174,14 +217,19 @@
     for (const b of bonds) {
       const a1 = atomsById[b.from], a2 = atomsById[b.to];
       if (!a1 || !a2) continue;
-      const seg = trimSegmentByBox([a1.x, a1.y], [a2.x, a2.y], boxMap[a1.id], boxMap[a2.id]);
+      const seg = trimSegmentByBox([a1.x, a1.y], [a2.x, a2.y], labelMap[a1.id], boxMap[a1.id], labelMap[a2.id], boxMap[a2.id]);
       if (!seg) continue;
       const [p1, p2] = seg;
       const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
       const len = Math.hypot(dx, dy);
       if (len < 1) continue;
       const nx = -dy / len, ny = dx / len;
-      const order = Number(b.order || 1);
+
+      let order = Number(b.order || 1);
+      if (order === 1.5 && ringStyle === "kekule") {
+        const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
+        order = aromaticBondOrder.get(k) || 1;
+      }
 
       if (order === 1 || order === 1.5) {
         L.annotations.push(elLine(p1[0], p1[1], p2[0], p2[1], theme.strokeColor, sw));
@@ -197,18 +245,20 @@
       }
     }
 
-    // Draw aromatic ring inner circles (classic Chinese exam benzene ring)
-    for (const ring of aromaticRings) {
-      const rAtoms = (ring.atomIds || []).map((id) => atomsById[id]).filter(Boolean);
-      if (rAtoms.length >= 5) {
-        const rcx = rAtoms.reduce((s, a) => s + a.x, 0) / rAtoms.length;
-        const rcy = rAtoms.reduce((s, a) => s + a.y, 0) / rAtoms.length;
-        const avgR = rAtoms.reduce((s, a) => s + Math.hypot(a.x - rcx, a.y - rcy), 0) / rAtoms.length;
-        L.annotations.push(elCircle(rcx, rcy, avgR * 0.56, theme.strokeColor, sw * 0.92, "none"));
+    // Draw aromatic ring inner circles (only when ringStyle === 'circle')
+    if (ringStyle !== "kekule") {
+      for (const ring of aromaticRings) {
+        const rAtoms = (ring.atomIds || []).map((id) => atomsById[id]).filter(Boolean);
+        if (rAtoms.length >= 5) {
+          const rcx = rAtoms.reduce((s, a) => s + a.x, 0) / rAtoms.length;
+          const rcy = rAtoms.reduce((s, a) => s + a.y, 0) / rAtoms.length;
+          const avgR = rAtoms.reduce((s, a) => s + Math.hypot(a.x - rcx, a.y - rcy), 0) / rAtoms.length;
+          L.annotations.push(elCircle(rcx, rcy, avgR * 0.56, theme.strokeColor, sw * 0.92, "none"));
+        }
       }
     }
 
-    // Draw atom labels
+    // Draw atom labels & reaction symbols
     let xmin = Math.min(...wAtoms.map((a) => a.x)) - 6;
     let ymin = Math.min(...wAtoms.map((a) => a.y)) - 6;
     let xmax = Math.max(...wAtoms.map((a) => a.x)) + 6;
@@ -218,7 +268,16 @@
       const info = labelMap[a.id];
       if (!info || !info.text) continue;
       const lx = a.x + info.shiftX;
-      L.annotations.push(formatChemicalText(info.text, lx, a.y, theme, info.anchor, fs, "central"));
+      const useFs = a.isSymbol ? fs * 1.18 : fs;
+      L.annotations.push(formatChemicalText(info.text, lx, a.y, theme, info.anchor, useFs, "central"));
+      if (a.condTop) {
+        L.annotations.push(formatChemicalText(a.condTop, lx, a.y - 12 * scale, theme, "middle", fs * 0.78, "central"));
+        ymin = Math.min(ymin, a.y - 20 * scale);
+      }
+      if (a.condBot) {
+        L.annotations.push(formatChemicalText(a.condBot, lx, a.y + 12 * scale, theme, "middle", fs * 0.78, "central"));
+        ymax = Math.max(ymax, a.y + 20 * scale);
+      }
       const [bw, bh] = boxMap[a.id];
       const bx1 = info.anchor === "start" ? lx : info.anchor === "end" ? lx - bw : lx - bw * 0.5;
       xmin = Math.min(xmin, bx1 - 2);
@@ -241,13 +300,11 @@
     };
   }
 
-  // Helper to create ring polygon (point-top hexagon/pentagon)
-  function createRingData(cx, cy, sides = 6, radius = BOND_LEN, aromatic = false, startId = 1) {
+  function createRingData(cx, cy, sides = 6, radius = BOND_LEN, aromatic = false, startId = 1, rotOffset = -Math.PI / 2) {
     const atoms = [];
     const bonds = [];
-    const offsetAngle = sides === 6 ? -Math.PI / 2 : -Math.PI / 2;
     for (let i = 0; i < sides; i++) {
-      const ang = offsetAngle + (i * 2 * Math.PI) / sides;
+      const ang = rotOffset + (i * 2 * Math.PI) / sides;
       atoms.push({
         id: `a${startId + i}`,
         x: Number((cx + radius * Math.cos(ang)).toFixed(2)),
@@ -268,42 +325,37 @@
     return { atoms, bonds, aromaticRings };
   }
 
-  // Condensed text formula -> 2D molecule graph parser
-  // Supports: Ph-OH, Ph-CH3, CH3-CH2-OH, CH3-CH(CH3)-COOH, CH3-C(=O)-O-CH2-CH3, HC≡CH, CH2=CH2
-  function parseCondensedToMolecule(expr, style = "condensed") {
+  // Single molecule condensed text parser (supports Ph at any position, branches, double/triple bonds)
+  function parseSingleMolecule(expr, style = "condensed", offsetX = 0, idPrefix = "a") {
     const src = String(expr || "").trim().replace(/\s+/g, "").replace(/—/g, "-").replace(/#/g, "≡");
     if (!src) return null;
 
     let uid = 0;
-    const nextAtomId = () => `a${++uid}`;
+    const nextAtomId = () => `${idPrefix}${++uid}`;
     const atoms = [];
     const bonds = [];
     const aromaticRings = [];
 
-    function addAtom(x, y, label, explicit = true) {
+    function addAtom(x, y, label) {
       const clean = stripSubMarkers(label);
-      const isPlainC = clean === "C" || /^CH[123]?$/.test(clean);
       const atom = {
         id: nextAtomId(),
         x,
         y,
-        label: isPlainC && explicit ? label : label,
+        label,
         autoH: clean === "C",
       };
       atoms.push(atom);
       return atom;
     }
 
-    // Recursive chain parser from index i
     let pos = 0;
-
     function readBond() {
       if (src[pos] === "=") { pos++; return 2; }
       if (src[pos] === "≡") { pos++; return 3; }
       if (src[pos] === "-") { pos++; return 1; }
       return 1;
     }
-
     function readToken() {
       let buf = "";
       while (pos < src.length && !"-=≡()".includes(src[pos])) {
@@ -312,18 +364,21 @@
       return buf;
     }
 
+    function stepWidth(tok) {
+      if (style === "skeletal") return BOND_LEN;
+      const cleanLen = stripSubMarkers(tok).length;
+      return Math.max(40, 26 + cleanLen * 6.8);
+    }
+
     function parseBranch(parentAtom, branchSign) {
-      // Expect '(' already consumed
       const order = readBond();
       const tok = readToken();
       if (!tok) return;
       const bx = parentAtom.x;
-      const by = parentAtom.y + branchSign * (BOND_LEN + 4);
+      const by = parentAtom.y + branchSign * (BOND_LEN + 6);
       const node = addAtom(bx, by, tok);
       bonds.push({ from: parentAtom.id, to: node.id, order });
-      // Support simple nested chain inside branch (like -CH2-CH3)
       let cur = node;
-      let stepX = BOND_LEN;
       while (pos < src.length && src[pos] !== ")") {
         if (src[pos] === "(") {
           pos++;
@@ -333,16 +388,17 @@
           const bo = readBond();
           const nt = readToken();
           if (!nt) break;
-          const next = addAtom(cur.x + stepX, cur.y, nt);
+          const next = addAtom(cur.x + stepWidth(nt), cur.y, nt);
           bonds.push({ from: cur.id, to: next.id, order: bo });
           cur = next;
         }
       }
     }
 
-    let curX = 0;
+    let curX = offsetX;
     let prevAtom = null;
-    let branchToggle = -1; // first branch goes UP (-1), second goes DOWN (+1)
+    let prevTok = "";
+    let branchToggle = -1;
 
     while (pos < src.length) {
       const bondOrder = prevAtom ? readBond() : 1;
@@ -360,20 +416,23 @@
       if (!tok) break;
 
       if (tok === "Ph" || tok === "C6H5" || tok === "C_6H_5") {
-        // Place benzene ring centered at curX + radius, attach right-most vertex to next group
         const r = BOND_LEN * 0.92;
-        const ring = createRingData(curX + r, 0, 6, r, true, uid + 1);
-        // Rotate ring so vertex 0 is at right (+x) for clean horizontal substituent attachment
-        const cxR = curX + r;
-        ring.atoms.forEach((a, idx) => {
-          const ang = (idx * Math.PI) / 3; // idx 0 is right (+x), idx 3 is left (-x)
-          a.x = Number((cxR + r * Math.cos(ang)).toFixed(2));
-          a.y = Number((r * Math.sin(ang)).toFixed(2));
+        const leftGap = prevAtom ? Math.max(30, 18 + stripSubMarkers(prevTok).length * 4.5) : 0;
+        const cxR = curX + (prevAtom ? leftGap - 12 : 0) + r;
+        const ring = createRingData(cxR, 0, 6, r, true, uid + 1, 0);
+        ring.atoms.forEach((a) => {
+          a.id = `${idPrefix}${++uid}`;
           a.autoH = false;
           a.aromatic = true;
           a.label = "C";
         });
-        uid += 6;
+        // Re-link bonds to new ids
+        ring.bonds.length = 0;
+        for (let i = 0; i < 6; i++) {
+          ring.bonds.push({ from: ring.atoms[i].id, to: ring.atoms[(i + 1) % 6].id, order: 1.5 });
+        }
+        ring.aromaticRings[0].atomIds = ring.atoms.map((a) => a.id);
+
         atoms.push(...ring.atoms);
         bonds.push(...ring.bonds);
         aromaticRings.push(...ring.aromaticRings);
@@ -382,19 +441,24 @@
           bonds.push({ from: prevAtom.id, to: ring.atoms[3].id, order: bondOrder });
         }
         prevAtom = ring.atoms[0];
-        curX = ring.atoms[0].x + BOND_LEN + 8;
+        prevTok = "C";
+        curX = ring.atoms[0].x + 42;
       } else {
-        const yOff = style === "skeletal" && atoms.length > 0 ? (atoms.length % 2 === 1 ? -14 : 0) : 0;
+        if (prevAtom) {
+          const gap = Math.max(stepWidth(prevTok), stepWidth(tok));
+          curX += gap - 10;
+        }
+        const yOff = style === "skeletal" && atoms.length > 0 ? (atoms.length % 2 === 1 ? -16 : 0) : 0;
         const node = addAtom(curX, yOff, tok);
         if (prevAtom) {
           bonds.push({ from: prevAtom.id, to: node.id, order: bondOrder });
         }
         prevAtom = node;
-        curX += BOND_LEN + (tok.length > 3 ? 12 : 4);
+        prevTok = tok;
+        curX += 10;
         branchToggle = -1;
       }
 
-      // Handle immediate branches attached to prevAtom
       while (pos < src.length && src[pos] === "(") {
         pos++;
         if (prevAtom) {
@@ -406,96 +470,138 @@
     }
 
     if (!atoms.length) return null;
-    return { name: src, style, atoms, bonds, aromaticRings, scale: 1.0 };
+    const maxX = Math.max(...atoms.map((a) => a.x));
+    return { atoms, bonds, aromaticRings, maxX };
   }
 
-  // Built-in high-school organic molecule templates
+  // Supports both single organic molecules AND full reaction equations (separated by spaces/+/→/⇌)
+  function parseCondensedToMolecule(expr, style = "condensed", ringStyle = "circle") {
+    const raw = String(expr || "").trim();
+    if (!raw) return null;
+
+    // Detect reaction equation operators (+, →, ⇌, ->, <=>)
+    const normalized = raw
+      .replace(/<=>|<->/g, " ⇌ ")
+      .replace(/->/g, " → ")
+      .replace(/([+→⇌])/g, " $1 ");
+    const chunks = normalized.split(/\s+/).filter(Boolean);
+
+    if (chunks.length <= 1) {
+      const single = parseSingleMolecule(raw, style, 0, "a");
+      if (!single) return null;
+      return {
+        name: raw,
+        style,
+        ringStyle,
+        atoms: single.atoms,
+        bonds: single.bonds,
+        aromaticRings: single.aromaticRings,
+        scale: 1.0,
+      };
+    }
+
+    const allAtoms = [];
+    const allBonds = [];
+    const allRings = [];
+    let cursorX = 0;
+
+    chunks.forEach((chunk, idx) => {
+      if (["+", "→", "⇌"].includes(chunk)) {
+        cursorX += 24;
+        allAtoms.push({
+          id: `sym_${idx}`,
+          x: cursorX,
+          y: 0,
+          label: chunk,
+          autoH: false,
+          isSymbol: true,
+        });
+        cursorX += 28;
+      } else {
+        const sub = parseSingleMolecule(chunk, style, cursorX, `p${idx}_`);
+        if (sub) {
+          allAtoms.push(...sub.atoms);
+          allBonds.push(...sub.bonds);
+          allRings.push(...sub.aromaticRings);
+          cursorX = sub.maxX + 26;
+        }
+      }
+    });
+
+    if (!allAtoms.length) return null;
+    return { name: raw, style, ringStyle, atoms: allAtoms, bonds: allBonds, aromaticRings: allRings, scale: 1.0 };
+  }
+
   const ORGANIC_PRESETS = [
     {
       id: "benzene",
       name: "苯 (C₆H₆)",
       build() {
         const r = createRingData(0, 0, 6, BOND_LEN * 0.92, true, 1);
-        r.atoms.forEach((a) => { a.autoH = false; a.label = "C"; });
-        return { name: "苯", style: "skeletal", scale: 1.0, ...r };
+        return { name: "苯", style: "skeletal", ringStyle: "circle", scale: 1.0, ...r };
       },
     },
     {
       id: "toluene",
       name: "甲苯 (C₇H₈)",
-      build() {
-        return parseCondensedToMolecule("Ph-CH_3", "condensed");
-      },
+      build() { return parseCondensedToMolecule("Ph-CH_3", "condensed"); },
     },
     {
       id: "phenol",
       name: "苯酚 (C₆H₅OH)",
-      build() {
-        return parseCondensedToMolecule("Ph-OH", "condensed");
-      },
+      build() { return parseCondensedToMolecule("Ph-OH", "condensed"); },
     },
     {
       id: "nitrobenzene",
       name: "硝基苯 (C₆H₅NO₂)",
-      build() {
-        return parseCondensedToMolecule("Ph-NO_2", "condensed");
-      },
+      build() { return parseCondensedToMolecule("Ph-NO_2", "condensed"); },
     },
     {
       id: "ethene",
       name: "乙烯 (CH₂=CH₂)",
-      build() {
-        return parseCondensedToMolecule("CH_2=CH_2", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_2=CH_2", "condensed"); },
     },
     {
       id: "ethyne",
       name: "乙炔 (HC≡CH)",
-      build() {
-        return parseCondensedToMolecule("HC≡CH", "condensed");
-      },
+      build() { return parseCondensedToMolecule("HC≡CH", "condensed"); },
     },
     {
       id: "ethanol",
       name: "乙醇 (CH₃CH₂OH)",
-      build() {
-        return parseCondensedToMolecule("CH_3-CH_2-OH", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_3-CH_2-OH", "condensed"); },
     },
     {
       id: "acetaldehyde",
       name: "乙醛 (CH₃CHO)",
-      build() {
-        return parseCondensedToMolecule("CH_3-CHO", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_3-CHO", "condensed"); },
     },
     {
       id: "acetic_acid",
       name: "乙酸 (CH₃COOH)",
-      build() {
-        return parseCondensedToMolecule("CH_3-COOH", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_3-COOH", "condensed"); },
     },
     {
       id: "ethyl_acetate",
       name: "乙酸乙酯",
-      build() {
-        return parseCondensedToMolecule("CH_3-C(=O)-O-CH_2-CH_3", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_3-C(=O)-O-CH_2-CH_3", "condensed"); },
     },
     {
       id: "isobutane",
       name: "异丁烷 (支链烷烃)",
-      build() {
-        return parseCondensedToMolecule("CH_3-CH(CH_3)-CH_3", "condensed");
-      },
+      build() { return parseCondensedToMolecule("CH_3-CH(CH_3)-CH_3", "condensed"); },
+    },
+    {
+      id: "esterification",
+      name: "酯化反应式 (乙酸 + 乙醇)",
+      build() { return parseCondensedToMolecule("CH_3-COOH + HO-CH_2-CH_3 ⇌ CH_3-C(=O)-O-CH_2-CH_3 + H_2O", "condensed"); },
     },
     {
       id: "cyclohexane",
       name: "环己烷 (C₆H₁₂)",
       build() {
         const r = createRingData(0, 0, 6, BOND_LEN * 0.92, false, 1);
-        return { name: "环己烷", style: "skeletal", scale: 1.0, ...r };
+        return { name: "环己烷", style: "skeletal", ringStyle: "circle", scale: 1.0, ...r };
       },
     },
   ];

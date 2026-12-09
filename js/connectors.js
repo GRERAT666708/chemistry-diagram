@@ -44,8 +44,10 @@
 
     const d = roundedPolylinePath(points, cornerRadius);
     if (d) {
-      L.connectors.push(elPath(d, theme.strokeColor, outerWidth, "none", { linecap: "butt", linejoin: "round" }));
-      L.connectors.push(elPath(d, theme.occlusionFill, innerWidth, "none", { linecap: "butt", linejoin: "round" }));
+      L.connectors.push(elPath(d, theme.strokeColor, outerWidth, "none", { linecap: innerWidth > 0.2 ? "butt" : "round", linejoin: "round" }));
+      if (innerWidth > 0.2) {
+        L.connectors.push(elPath(d, theme.occlusionFill, innerWidth, "none", { linecap: "butt", linejoin: "round" }));
+      }
     }
 
     for (const idx of rubberAt) {

@@ -8,6 +8,7 @@
   const {
     renderSceneElements,
     buildExportSvg,
+    buildQuadExportSvg,
     svgToPngBlob,
     downloadBlob,
     buildCompatibleJson,
@@ -47,18 +48,24 @@
     tubes: [],
     callouts: [],
     labels: [],
-    selection: null, // { kind: 'part'|'molecule'|'tube'|'callout'|'label', id: string }
-    tool: "select",  // 'select' | 'tube' | 'callout' | 'label'
+    selection: null,  // { kind, id } when single selected
+    multiSel: [],     // [{ kind, id }, ...] when 1+ selected
+    tool: "select",   // 'select' | 'marquee' | 'tube' | 'callout' | 'label'
     snap: true,
     showGrid: true,
+    quadMode: false,
+    quadPanel: "A",
+    quadLayout: "2x2",
+    quadPanels: { A: null, B: null, C: null, D: null },
     view: { cx: 260, cy: 210, zoom: 1.0 },
     uidCounter: 1,
     labelCounter: 0,
     snapHint: null,
+    marqueeBox: null,
     drawingTube: null,
     drawingCallout: null,
     drag: null,
-    pointers: new Map(), // active touch/mouse pointers for pinch-zoom
+    pointers: new Map(),
     pinch: null,
     history: [],
     redoStack: [],
@@ -78,6 +85,7 @@
   const sidebarLeftEl = document.getElementById("sidebar-left");
   const sidebarRightEl = document.getElementById("sidebar-right");
   const sheetBackdropEl = document.getElementById("sheet-backdrop");
+  const quadBarEl = document.getElementById("quad-bar");
 
   function isMobile() {
     return window.innerWidth <= 768;
@@ -96,22 +104,43 @@
     return `${prefix}_${state.uidCounter}`;
   }
 
-  function snapshot() {
-    return JSON.stringify({
-      themeName: state.themeName,
-      background: state.background,
-      parts: state.parts.map((p) => ({ id: p.id, type: p.type, x: p.x, y: p.y, params: p.params })),
-      molecules: state.molecules.map((m) => ({ id: m.id, x: m.x, y: m.y, data: m.data })),
+  function clonePanelData() {
+    return {
+      parts: state.parts.map((p) => ({ id: p.id, type: p.type, x: p.x, y: p.y, params: JSON.parse(JSON.stringify(p.params)) })),
+      molecules: state.molecules.map((m) => ({ id: m.id, x: m.x, y: m.y, data: JSON.parse(JSON.stringify(m.data)) })),
       tubes: state.tubes.map((t) => ({
         id: t.id,
-        points: t.points,
+        points: t.points.map((pt) => [...pt]),
         corner_radius: t.corner_radius,
         outer_width: t.outer_width,
         inner_width: t.inner_width,
-        rubber_joint_at: t.rubber_joint_at || [],
+        rubber_joint_at: [...(t.rubber_joint_at || [])],
       })),
-      callouts: state.callouts.map((c) => ({ id: c.id, start: c.start, end: c.end, text: c.text, dot: c.dot, font_size: c.font_size })),
-      labels: state.labels.map((lb) => ({ id: lb.id, pos: lb.pos, text: lb.text, anchor: lb.anchor, font_size: lb.font_size })),
+      callouts: state.callouts.map((c) => ({ id: c.id, start: [...c.start], end: [...c.end], text: c.text, dot: c.dot, font_size: c.font_size })),
+      labels: state.labels.map((lb) => ({ id: lb.id, pos: [...lb.pos], text: lb.text, anchor: lb.anchor, font_size: lb.font_size })),
+    };
+  }
+
+  function applyPanelData(panel) {
+    const p = panel || { parts: [], molecules: [], tubes: [], callouts: [], labels: [] };
+    state.parts = (p.parts || []).map((x) => ({ ...x, rendered: null }));
+    state.molecules = (p.molecules || []).map((x) => ({ ...x, rendered: null }));
+    state.tubes = (p.tubes || []).map((x) => ({ ...x, rendered: null }));
+    state.callouts = (p.callouts || []).map((x) => ({ ...x, rendered: null }));
+    state.labels = (p.labels || []).map((x) => ({ ...x, rendered: null }));
+    clearSelection();
+  }
+
+  function snapshot() {
+    if (state.quadMode) state.quadPanels[state.quadPanel] = clonePanelData();
+    return JSON.stringify({
+      themeName: state.themeName,
+      background: state.background,
+      quadMode: state.quadMode,
+      quadPanel: state.quadPanel,
+      quadLayout: state.quadLayout,
+      quadPanels: state.quadPanels,
+      current: clonePanelData(),
     });
   }
 
@@ -128,12 +157,12 @@
     const data = JSON.parse(snapStr);
     state.themeName = data.themeName || "exam-bw";
     state.background = data.background || "white";
-    state.parts = data.parts || [];
-    state.molecules = data.molecules || [];
-    state.tubes = data.tubes || [];
-    state.callouts = data.callouts || [];
-    state.labels = data.labels || [];
-    state.selection = null;
+    state.quadMode = Boolean(data.quadMode);
+    state.quadPanel = data.quadPanel || "A";
+    state.quadLayout = data.quadLayout || "2x2";
+    state.quadPanels = data.quadPanels || { A: null, B: null, C: null, D: null };
+    applyPanelData(data.current || data);
+    syncQuadUI();
     document.getElementById("select-theme").value = state.themeName;
     document.getElementById("select-bg").value = state.background;
     renderAll();
@@ -143,7 +172,7 @@
 
   function saveDraft() {
     try {
-      localStorage.setItem("chem_diagram_draft_v2", snapshot());
+      localStorage.setItem("chem_diagram_draft_v3", snapshot());
     } catch (_) {}
   }
 
@@ -159,6 +188,59 @@
     const next = state.redoStack.pop();
     state.history.push(next);
     restoreSnapshot(next);
+  }
+
+  // Selection helpers
+  function isSelected(kind, id) {
+    return state.multiSel.some((s) => s.kind === kind && s.id === id);
+  }
+
+  function setSingleSelection(kind, id) {
+    state.selection = { kind, id };
+    state.multiSel = [{ kind, id }];
+  }
+
+  function clearSelection() {
+    state.selection = null;
+    state.multiSel = [];
+  }
+
+  function toggleMultiSelection(kind, id) {
+    const idx = state.multiSel.findIndex((s) => s.kind === kind && s.id === id);
+    if (idx >= 0) state.multiSel.splice(idx, 1);
+    else state.multiSel.push({ kind, id });
+    state.selection = state.multiSel.length === 1 ? state.multiSel[0] : null;
+  }
+
+  function selectAll() {
+    const all = [
+      ...state.parts.map((p) => ({ kind: "part", id: p.id })),
+      ...state.molecules.map((m) => ({ kind: "molecule", id: m.id })),
+      ...state.tubes.map((t) => ({ kind: "tube", id: t.id })),
+      ...state.callouts.map((c) => ({ kind: "callout", id: c.id })),
+      ...state.labels.map((l) => ({ kind: "label", id: l.id })),
+    ];
+    state.multiSel = all;
+    state.selection = all.length === 1 ? all[0] : null;
+    setTool("select");
+    renderAll();
+    renderInspector();
+    if (all.length) showToast(`已选中全部 ${all.length} 项，可直接一起拖动`);
+  }
+
+  function findItemByRef(ref) {
+    if (!ref) return null;
+    if (ref.kind === "part") return state.parts.find((p) => p.id === ref.id) || null;
+    if (ref.kind === "molecule") return state.molecules.find((m) => m.id === ref.id) || null;
+    if (ref.kind === "tube") return state.tubes.find((t) => t.id === ref.id) || null;
+    if (ref.kind === "callout") return state.callouts.find((c) => c.id === ref.id) || null;
+    if (ref.kind === "label") return state.labels.find((l) => l.id === ref.id) || null;
+    return null;
+  }
+
+  function getSelectedItem() {
+    if (state.multiSel.length !== 1) return null;
+    return findItemByRef(state.multiSel[0]);
   }
 
   // Mobile Bottom Sheets
@@ -187,6 +269,56 @@
   function switchLeftTab(tabName) {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
+  }
+
+  // Quad Mode (A/B/C/D)
+  function syncQuadUI() {
+    const btn = document.getElementById("btn-quad-mode");
+    if (btn) btn.classList.toggle("active", state.quadMode);
+    if (quadBarEl) quadBarEl.classList.toggle("hidden", !state.quadMode);
+    document.querySelectorAll(".quad-tab").forEach((t) => t.classList.toggle("active", t.dataset.panel === state.quadPanel));
+    const layoutSel = document.getElementById("quad-layout");
+    if (layoutSel) layoutSel.value = state.quadLayout;
+  }
+
+  function toggleQuadMode() {
+    const theme = getTheme(state.themeName);
+    if (!state.quadMode) {
+      state.quadMode = true;
+      state.quadPanel = "A";
+      state.quadPanels.A = clonePanelData();
+      const defaults = { B: "filtration", C: "distillation", D: "gas_solid_heat" };
+      for (const [k, pid] of Object.entries(defaults)) {
+        if (!state.quadPanels[k]) {
+          const pr = PRESETS.find((x) => x.id === pid);
+          if (pr) {
+            const res = resolveSpecToSceneState(pr.buildSpec(), theme);
+            state.quadPanels[k] = { parts: res.parts, molecules: [], tubes: res.tubes, callouts: res.callouts, labels: res.labels };
+          }
+        }
+      }
+      showToast("已开启 A·B·C·D 四联图模式，点击顶部标签切换编辑各子图");
+    } else {
+      state.quadPanels[state.quadPanel] = clonePanelData();
+      state.quadMode = false;
+      showToast("已切换回单图模式");
+    }
+    syncQuadUI();
+    renderAll();
+    renderInspector();
+    pushHistory();
+  }
+
+  function switchQuadPanel(targetKey) {
+    if (!state.quadMode || targetKey === state.quadPanel) return;
+    state.quadPanels[state.quadPanel] = clonePanelData();
+    state.quadPanel = targetKey;
+    applyPanelData(state.quadPanels[targetKey]);
+    syncQuadUI();
+    centerViewOnContent();
+    renderAll();
+    renderInspector();
+    pushHistory();
   }
 
   // Coordinate conversions
@@ -278,10 +410,10 @@
       if (elems.length) out.push(`<g pointer-events="none">${elems.join("")}</g>`);
     }
 
-    // Interactive hitboxes (stand-first Z-order & L-shape stand hitboxes)
+    // Hitboxes
     const hitPriority = (type) => {
       if (type === "retort_stand" || type === "tripod") return 0;
-      if (["water_trough", "beaker", "conical_flask", "round_flask", "flat_flask", "distillation_flask", "wash_bottle", "gas_bottle"].includes(type)) return 1;
+      if (["water_trough", "water_bath", "beaker", "conical_flask", "round_flask", "flat_flask", "distillation_flask", "wash_bottle", "gas_bottle", "kipp_generator"].includes(type)) return 1;
       if (["separatory_funnel", "thistle_funnel", "funnel", "condenser"].includes(type)) return 2;
       return 3;
     };
@@ -332,16 +464,33 @@
     }
     out.push(`<g>${hitboxes.join("")}</g>`);
 
-    // Selection & handles
+    // Selection outlines & handles
     const hRad = isMobile() ? 7.5 : 5.2;
     const overlays = [];
-    if (state.selection) {
-      const sel = getSelectedItem();
-      if (sel && sel.rendered) {
-        const [x1, y1, x2, y2] = sel.rendered.bbox;
-        overlays.push(`<rect x="${fmt(x1 - 5)}" y="${fmt(y1 - 5)}" width="${fmt(x2 - x1 + 10)}" height="${fmt(y2 - y1 + 10)}" fill="none" stroke="#1f5eff" stroke-width="1.2" stroke-dasharray="4,3" pointer-events="none"/>`);
+
+    if (state.multiSel.length > 0) {
+      let gxmin = Infinity, gymin = Infinity, gxmax = -Infinity, gymax = -Infinity;
+      for (const ref of state.multiSel) {
+        const item = findItemByRef(ref);
+        if (!item || !item.rendered) continue;
+        const [x1, y1, x2, y2] = item.rendered.bbox;
+        gxmin = Math.min(gxmin, x1); gymin = Math.min(gymin, y1);
+        gxmax = Math.max(gxmax, x2); gymax = Math.max(gymax, y2);
+        overlays.push(
+          `<rect x="${fmt(x1 - 4)}" y="${fmt(y1 - 4)}" width="${fmt(x2 - x1 + 8)}" height="${fmt(y2 - y1 + 8)}" fill="none" stroke="#1f5eff" stroke-width="1.1" stroke-dasharray="4,3" pointer-events="none"/>`
+        );
       }
-      if (state.selection.kind === "part" && sel) {
+      if (state.multiSel.length > 1 && isFinite(gxmin)) {
+        overlays.push(
+          `<rect x="${fmt(gxmin - 10)}" y="${fmt(gymin - 10)}" width="${fmt(gxmax - gxmin + 20)}" height="${fmt(gymax - gymin + 20)}" fill="rgba(31,94,255,0.03)" stroke="#1f5eff" stroke-width="1.4" pointer-events="none"/>`
+        );
+      }
+    }
+
+    if (state.multiSel.length === 1) {
+      const selRef = state.multiSel[0];
+      const sel = findItemByRef(selRef);
+      if (selRef.kind === "part" && sel) {
         for (const [aname, [ax, ay]] of Object.entries(sel.rendered.anchors)) {
           overlays.push(`<circle class="anchor-dot" cx="${fmt(ax)}" cy="${fmt(ay)}" r="2.8" fill="#ffffff" stroke="#1f5eff" stroke-width="1.2"/>`);
           if (sel.type === "retort_stand" && aname.startsWith("attach_")) {
@@ -349,11 +498,11 @@
             overlays.push(`<circle class="handle-vertex" data-handle="stand_attach" data-idx="${idx}" cx="${fmt(ax)}" cy="${fmt(ay)}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
           }
         }
-      } else if (state.selection.kind === "tube" && sel) {
+      } else if (selRef.kind === "tube" && sel) {
         sel.points.forEach(([px, py], idx) => {
           overlays.push(`<circle class="handle-vertex" data-handle="tube_pt" data-idx="${idx}" cx="${fmt(px)}" cy="${fmt(py)}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
         });
-      } else if (state.selection.kind === "callout" && sel) {
+      } else if (selRef.kind === "callout" && sel) {
         overlays.push(`<circle class="handle-vertex" data-handle="callout_start" cx="${fmt(sel.start[0])}" cy="${fmt(sel.start[1])}" r="${fmt(hRad)}" fill="#16a34a" stroke="#ffffff" stroke-width="1.6"/>`);
         overlays.push(`<circle class="handle-vertex" data-handle="callout_end" cx="${fmt(sel.end[0])}" cy="${fmt(sel.end[1])}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
       }
@@ -374,6 +523,13 @@
       overlays.push(`<text x="${fmt(sx + 10)}" y="${fmt(sy - 10)}" font-size="11" fill="#15803d" font-family="sans-serif" pointer-events="none">${esc(state.snapHint.text)}</text>`);
     }
 
+    if (state.marqueeBox) {
+      const [mx1, my1, mx2, my2] = state.marqueeBox;
+      overlays.push(
+        `<rect x="${fmt(mx1)}" y="${fmt(my1)}" width="${fmt(mx2 - mx1)}" height="${fmt(my2 - my1)}" fill="rgba(31,94,255,0.08)" stroke="#1f5eff" stroke-width="1.2" stroke-dasharray="4,3" pointer-events="none"/>`
+      );
+    }
+
     if (state.drawingTube && state.drawingTube.points.length) {
       const pts = [...state.drawingTube.points];
       if (state.drawingTube.hover) pts.push(state.drawingTube.hover);
@@ -391,17 +547,6 @@
 
     out.push(`<g>${overlays.join("")}</g>`);
     svgEl.innerHTML = out.join("");
-  }
-
-  function getSelectedItem() {
-    if (!state.selection) return null;
-    const { kind, id } = state.selection;
-    if (kind === "part") return state.parts.find((p) => p.id === id) || null;
-    if (kind === "molecule") return state.molecules.find((m) => m.id === id) || null;
-    if (kind === "tube") return state.tubes.find((t) => t.id === id) || null;
-    if (kind === "callout") return state.callouts.find((c) => c.id === id) || null;
-    if (kind === "label") return state.labels.find((l) => l.id === id) || null;
-    return null;
   }
 
   // Left Palette & Presets
@@ -485,7 +630,7 @@
     state.tubes = resolved.tubes;
     state.callouts = resolved.callouts;
     state.labels = resolved.labels;
-    state.selection = null;
+    clearSelection();
     if (!skipCenter) centerViewOnContent();
     renderAll();
     renderInspector();
@@ -498,7 +643,7 @@
     const params = JSON.parse(JSON.stringify((meta && meta.defaults) || {}));
     const part = { id: nextId(type), type, x, y, params, rendered: null };
     state.parts.push(part);
-    state.selection = { kind: "part", id: part.id };
+    setSingleSelection("part", part.id);
     setTool("select");
     renderAll();
     renderInspector();
@@ -516,7 +661,7 @@
         rendered: null,
       };
       state.molecules.push(mol);
-      state.selection = { kind: "molecule", id: mol.id };
+      setSingleSelection("molecule", mol.id);
       setTool("select");
       renderAll();
       renderInspector();
@@ -535,7 +680,6 @@
     });
   }
 
-  // Chemical Keypad Builder for callouts & labels
   function buildChemKeypad(inputEl, onTextChange) {
     const box = document.createElement("div");
     box.className = "chem-keypad";
@@ -570,6 +714,25 @@
 
   // Right Inspector
   function renderInspector() {
+    if (state.multiSel.length > 1) {
+      inspectorBadgeEl.textContent = `已选 ${state.multiSel.length} 项`;
+      inspectorBodyEl.innerHTML = `
+        <div class="prop-section">
+          <h3>组合操作</h3>
+          <p class="panel-hint">已选中 ${state.multiSel.length} 个元素，在画布上拖动其中任意一项即可整体平移整套装置。</p>
+          <div class="prop-actions">
+            <button id="btn-group-dup" class="small-btn">整体复制</button>
+            <button id="btn-group-del" class="small-btn btn-delete">批量删除</button>
+          </div>
+          <button id="btn-group-clear-sel" class="small-btn" style="width:100%;margin-top:8px;">取消多选</button>
+        </div>
+      `;
+      document.getElementById("btn-group-dup").onclick = duplicateSelection;
+      document.getElementById("btn-group-del").onclick = deleteSelection;
+      document.getElementById("btn-group-clear-sel").onclick = () => { clearSelection(); renderAll(); renderInspector(); };
+      return;
+    }
+
     const sel = getSelectedItem();
     if (!sel) {
       inspectorBadgeEl.textContent = "未选中";
@@ -577,16 +740,17 @@
         <div class="empty-inspector">
           <p>点击画布上的仪器、导气管、结构式或引线标注进行精细调节。</p>
           <ul>
-            <li><strong>无公式编辑器打化学式</strong>：选中引线或文字后，用下方「快捷化学键盘」点选下标、电荷、<code>·</code>、<code>⇌</code> 等符号。</li>
-            <li><strong>有机物结构式</strong>：点击顶部/底部「⬡ 结构式」打开画板，支持苯环手绘或输入 <code>Ph-OH</code>、<code>CH3-CH(CH3)-COOH</code> 速成。</li>
-            <li><strong>铁架台夹持</strong>：选中铁架台后可直接拖动蓝色圆点调节铁圈/铁夹高度。</li>
+            <li><strong>整体移动装置</strong>：点「⬚ 框选」或「全选」，即可把整套铁架台+烧杯+漏斗一起拖动。</li>
+            <li><strong>无公式编辑器打化学式</strong>：选中引线或文字后，用下方「快捷化学键盘」点选下标、电荷与反应符号。</li>
+            <li><strong>有机物结构式</strong>：点击「⬡ 结构式」支持苯环手绘、按边并环、反应式（<code>+</code>/<code>→</code>/<code>⇌</code>）或文本速成。</li>
+            <li><strong>A/B/C/D 四联图</strong>：点顶部「⊞ 四联图」可拼出标准选择题对比图。</li>
           </ul>
         </div>
       `;
       return;
     }
 
-    const kind = state.selection.kind;
+    const kind = state.multiSel[0].kind;
     if (kind === "part") {
       const meta = META_BY_TYPE[sel.type] || { label: sel.type, schema: [] };
       inspectorBadgeEl.textContent = meta.label;
@@ -696,6 +860,11 @@
         renderAll();
         pushHistory();
       }));
+      sec.appendChild(makeSelectRow("苯环样式", sel.data.ringStyle || "circle", [["circle", "内圆圈"], ["kekule", "交替双键"]], (v) => {
+        sel.data.ringStyle = v;
+        renderAll();
+        pushHistory();
+      }));
       sec.appendChild(makeRangeRow("缩放比例", Number(sel.data.scale ?? 1.0), 0.6, 1.8, 0.05, (v) => {
         sel.data.scale = v;
         renderAll();
@@ -719,9 +888,9 @@
       sec.className = "prop-section";
       sec.innerHTML = `<h3>导气管样式</h3>`;
       sec.appendChild(makeRangeRow("拐角圆角", Number(sel.corner_radius ?? 9), 0, 24, 1, (v) => { sel.corner_radius = v; renderAll(); }, () => pushHistory()));
-      sec.appendChild(makeRangeRow("管外径", Number(sel.outer_width ?? 5.4), 3.6, 8, 0.2, (v) => {
+      sec.appendChild(makeRangeRow("管外径", Number(sel.outer_width ?? 5.4), 2.0, 8, 0.2, (v) => {
         sel.outer_width = v;
-        sel.inner_width = Math.max(1.8, v - 2.4);
+        sel.inner_width = v <= 2.4 ? 0 : Math.max(1.8, v - 2.4);
         renderAll();
       }, () => pushHistory()));
       const firstRubber = (sel.rubber_joint_at || []).includes(0);
@@ -878,44 +1047,49 @@
   }
 
   function duplicateSelection() {
-    const sel = getSelectedItem();
-    if (!sel) return;
-    const { kind } = state.selection;
-    if (kind === "part") {
-      const copy = { id: nextId(sel.type), type: sel.type, x: sel.x + 24, y: sel.y + 24, params: JSON.parse(JSON.stringify(sel.params)), rendered: null };
-      state.parts.push(copy);
-      state.selection = { kind: "part", id: copy.id };
-    } else if (kind === "molecule") {
-      const copy = { id: nextId("mol"), x: sel.x + 24, y: sel.y + 24, data: JSON.parse(JSON.stringify(sel.data)), rendered: null };
-      state.molecules.push(copy);
-      state.selection = { kind: "molecule", id: copy.id };
-    } else if (kind === "tube") {
-      const copy = { ...JSON.parse(JSON.stringify(sel)), id: nextId("tube"), points: sel.points.map(([x, y]) => [x + 20, y + 20]) };
-      state.tubes.push(copy);
-      state.selection = { kind: "tube", id: copy.id };
-    } else if (kind === "callout") {
-      const copy = { id: nextId("callout"), start: [sel.start[0] + 20, sel.start[1] + 20], end: [sel.end[0] + 20, sel.end[1] + 20], text: sel.text, dot: sel.dot, font_size: sel.font_size };
-      state.callouts.push(copy);
-      state.selection = { kind: "callout", id: copy.id };
-    } else if (kind === "label") {
-      const copy = { id: nextId("label"), pos: [sel.pos[0] + 20, sel.pos[1] + 20], text: sel.text, anchor: sel.anchor, font_size: sel.font_size };
-      state.labels.push(copy);
-      state.selection = { kind: "label", id: copy.id };
+    if (!state.multiSel.length) return;
+    const newSel = [];
+    for (const ref of state.multiSel) {
+      const sel = findItemByRef(ref);
+      if (!sel) continue;
+      if (ref.kind === "part") {
+        const copy = { id: nextId(sel.type), type: sel.type, x: sel.x + 24, y: sel.y + 24, params: JSON.parse(JSON.stringify(sel.params)), rendered: null };
+        state.parts.push(copy);
+        newSel.push({ kind: "part", id: copy.id });
+      } else if (ref.kind === "molecule") {
+        const copy = { id: nextId("mol"), x: sel.x + 24, y: sel.y + 24, data: JSON.parse(JSON.stringify(sel.data)), rendered: null };
+        state.molecules.push(copy);
+        newSel.push({ kind: "molecule", id: copy.id });
+      } else if (ref.kind === "tube") {
+        const copy = { ...JSON.parse(JSON.stringify(sel)), id: nextId("tube"), points: sel.points.map(([x, y]) => [x + 24, y + 24]) };
+        state.tubes.push(copy);
+        newSel.push({ kind: "tube", id: copy.id });
+      } else if (ref.kind === "callout") {
+        const copy = { id: nextId("callout"), start: [sel.start[0] + 24, sel.start[1] + 24], end: [sel.end[0] + 24, sel.end[1] + 24], text: sel.text, dot: sel.dot, font_size: sel.font_size };
+        state.callouts.push(copy);
+        newSel.push({ kind: "callout", id: copy.id });
+      } else if (ref.kind === "label") {
+        const copy = { id: nextId("label"), pos: [sel.pos[0] + 24, sel.pos[1] + 24], text: sel.text, anchor: sel.anchor, font_size: sel.font_size };
+        state.labels.push(copy);
+        newSel.push({ kind: "label", id: copy.id });
+      }
     }
+    state.multiSel = newSel;
+    state.selection = newSel.length === 1 ? newSel[0] : null;
     renderAll();
     renderInspector();
     pushHistory();
   }
 
   function deleteSelection() {
-    if (!state.selection) return;
-    const { kind, id } = state.selection;
-    if (kind === "part") state.parts = state.parts.filter((p) => p.id !== id);
-    else if (kind === "molecule") state.molecules = state.molecules.filter((m) => m.id !== id);
-    else if (kind === "tube") state.tubes = state.tubes.filter((t) => t.id !== id);
-    else if (kind === "callout") state.callouts = state.callouts.filter((c) => c.id !== id);
-    else if (kind === "label") state.labels = state.labels.filter((l) => l.id !== id);
-    state.selection = null;
+    if (!state.multiSel.length) return;
+    const delSet = new Set(state.multiSel.map((s) => `${s.kind}:${s.id}`));
+    state.parts = state.parts.filter((p) => !delSet.has(`part:${p.id}`));
+    state.molecules = state.molecules.filter((m) => !delSet.has(`molecule:${m.id}`));
+    state.tubes = state.tubes.filter((t) => !delSet.has(`tube:${t.id}`));
+    state.callouts = state.callouts.filter((c) => !delSet.has(`callout:${c.id}`));
+    state.labels = state.labels.filter((l) => !delSet.has(`label:${l.id}`));
+    clearSelection();
     renderAll();
     renderInspector();
     pushHistory();
@@ -925,10 +1099,16 @@
     state.tool = toolName;
     state.drawingTube = null;
     state.drawingCallout = null;
+    state.marqueeBox = null;
     state.snapHint = null;
     document.querySelectorAll(".tool-btn[data-tool]").forEach((b) => b.classList.toggle("active", b.dataset.tool === toolName));
 
-    if (toolName === "tube") {
+    if (toolName === "marquee") {
+      modeBannerEl.innerHTML = `<span>框选模式：在画布上拖出虚线框选中多个仪器整体移动</span><button id="btn-cancel-mode">退出</button>`;
+      modeBannerEl.classList.remove("hidden");
+      document.getElementById("btn-cancel-mode").onclick = () => setTool("select");
+      svgEl.style.cursor = "crosshair";
+    } else if (toolName === "tube") {
       modeBannerEl.innerHTML = `<span>画导气管：点击放置拐点，双击或点完成结束</span><button id="btn-finish-tube">完成</button><button id="btn-cancel-mode">取消</button>`;
       modeBannerEl.classList.remove("hidden");
       document.getElementById("btn-finish-tube").onclick = finishTube;
@@ -962,23 +1142,41 @@
         rubber_joint_at: [],
       };
       state.tubes.push(tube);
-      state.selection = { kind: "tube", id: tube.id };
+      setSingleSelection("tube", tube.id);
       pushHistory();
       renderInspector();
     }
     setTool("select");
   }
 
+  function snapshotGroupOrigins() {
+    const origins = [];
+    for (const ref of state.multiSel) {
+      const item = findItemByRef(ref);
+      if (!item) continue;
+      if (ref.kind === "part" || ref.kind === "molecule") {
+        origins.push({ ref, origX: item.x, origY: item.y });
+      } else if (ref.kind === "tube") {
+        origins.push({ ref, origPts: item.points.map((p) => [...p]) });
+      } else if (ref.kind === "callout") {
+        origins.push({ ref, origStart: [...item.start], origEnd: [...item.end] });
+      } else if (ref.kind === "label") {
+        origins.push({ ref, origPos: [...item.pos] });
+      }
+    }
+    return origins;
+  }
+
   // Multi-touch & pointer canvas interactions
   svgEl.addEventListener("pointerdown", (e) => {
     state.pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (state.pointers.size === 2) {
-      // Begin two-finger pinch zoom + pan
       const pts = Array.from(state.pointers.values());
       const dist = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
       const mid = [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5];
       state.drag = null;
       state.drawingCallout = null;
+      state.marqueeBox = null;
       state.pinch = { startDist: Math.max(10, dist), startZoom: state.view.zoom, lastMid: mid };
       return;
     }
@@ -1019,7 +1217,7 @@
       state.labelCounter += 1;
       const lb = { id: nextId("label"), pos: pt, text, anchor: "middle", font_size: 15 };
       state.labels.push(lb);
-      state.selection = { kind: "label", id: lb.id };
+      setSingleSelection("label", lb.id);
       setTool("select");
       renderAll();
       renderInspector();
@@ -1027,9 +1225,17 @@
       return;
     }
 
+    if (state.tool === "marquee") {
+      state.drag = { kind: "marquee", startPt: pt };
+      state.marqueeBox = [pt[0], pt[1], pt[0], pt[1]];
+      svgEl.setPointerCapture(e.pointerId);
+      renderAll();
+      return;
+    }
+
     const target = e.target;
     const handleType = target.getAttribute("data-handle");
-    if (handleType && state.selection) {
+    if (handleType && state.multiSel.length === 1) {
       const sel = getSelectedItem();
       if (handleType === "stand_attach" && sel) {
         state.drag = { kind: "stand_attach", id: sel.id, idx: Number(target.getAttribute("data-idx")) };
@@ -1051,24 +1257,36 @@
     const kind = target.getAttribute("data-kind");
     const id = target.getAttribute("data-id");
     if (kind && id) {
-      state.selection = { kind, id };
-      const sel = getSelectedItem();
-      if (kind === "part") {
-        state.drag = { kind: "part", id, startPt: pt, origX: sel.x, origY: sel.y };
-      } else if (kind === "molecule") {
-        state.drag = { kind: "molecule", id, startPt: pt, origX: sel.x, origY: sel.y };
-      } else if (kind === "tube") {
-        state.drag = { kind: "tube", id, startPt: pt, origPts: sel.points.map((p) => [...p]) };
-      } else if (kind === "callout") {
-        state.drag = { kind: "callout", id, startPt: pt, origStart: [...sel.start], origEnd: [...sel.end] };
-      } else if (kind === "label") {
-        state.drag = { kind: "label", id, startPt: pt, origPos: [...sel.pos] };
+      if (e.shiftKey) {
+        toggleMultiSelection(kind, id);
+        renderAll();
+        renderInspector();
+        return;
+      }
+      if (!isSelected(kind, id)) {
+        setSingleSelection(kind, id);
+      }
+
+      if (state.multiSel.length > 1) {
+        state.drag = { kind: "group", startPt: pt, origins: snapshotGroupOrigins() };
+      } else {
+        const sel = getSelectedItem();
+        if (kind === "part") state.drag = { kind: "part", id, startPt: pt, origX: sel.x, origY: sel.y };
+        else if (kind === "molecule") state.drag = { kind: "molecule", id, startPt: pt, origX: sel.x, origY: sel.y };
+        else if (kind === "tube") state.drag = { kind: "tube", id, startPt: pt, origPts: sel.points.map((p) => [...p]) };
+        else if (kind === "callout") state.drag = { kind: "callout", id, startPt: pt, origStart: [...sel.start], origEnd: [...sel.end] };
+        else if (kind === "label") state.drag = { kind: "label", id, startPt: pt, origPos: [...sel.pos] };
       }
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
       renderInspector();
+    } else if (e.shiftKey) {
+      state.drag = { kind: "marquee", startPt: pt };
+      state.marqueeBox = [pt[0], pt[1], pt[0], pt[1]];
+      svgEl.setPointerCapture(e.pointerId);
+      renderAll();
     } else {
-      state.selection = null;
+      clearSelection();
       state.drag = { kind: "pan", startClient: [e.clientX, e.clientY], startView: { cx: state.view.cx, cy: state.view.cy } };
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
@@ -1117,6 +1335,39 @@
       const dy = (e.clientY - d.startClient[1]) / state.view.zoom;
       state.view.cx = d.startView.cx - dx;
       state.view.cy = d.startView.cy - dy;
+      renderAll();
+      return;
+    }
+
+    if (d.kind === "marquee") {
+      state.marqueeBox = [
+        Math.min(d.startPt[0], pt[0]),
+        Math.min(d.startPt[1], pt[1]),
+        Math.max(d.startPt[0], pt[0]),
+        Math.max(d.startPt[1], pt[1]),
+      ];
+      renderAll();
+      return;
+    }
+
+    if (d.kind === "group") {
+      const dx = pt[0] - d.startPt[0];
+      const dy = pt[1] - d.startPt[1];
+      for (const entry of d.origins) {
+        const item = findItemByRef(entry.ref);
+        if (!item) continue;
+        if (entry.ref.kind === "part" || entry.ref.kind === "molecule") {
+          item.x = entry.origX + dx;
+          item.y = entry.origY + dy;
+        } else if (entry.ref.kind === "tube") {
+          item.points = entry.origPts.map(([ox, oy]) => [ox + dx, oy + dy]);
+        } else if (entry.ref.kind === "callout") {
+          item.start = [entry.origStart[0] + dx, entry.origStart[1] + dy];
+          item.end = [entry.origEnd[0] + dx, entry.origEnd[1] + dy];
+        } else if (entry.ref.kind === "label") {
+          item.pos = [entry.origPos[0] + dx, entry.origPos[1] + dy];
+        }
+      }
       renderAll();
       return;
     }
@@ -1190,6 +1441,10 @@
     if (state.pointers.size < 2) state.pinch = null;
   }
 
+  function boxesIntersect(a, b) {
+    return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+  }
+
   svgEl.addEventListener("pointercancel", clearPointer);
   svgEl.addEventListener("pointerup", (e) => {
     clearPointer(e);
@@ -1198,7 +1453,7 @@
       const finalEnd = Math.hypot(end[0] - start[0], end[1] - start[1]) < 12 ? [start[0] + 42, start[1]] : end;
       const co = { id: nextId("callout"), start, end: finalEnd, text: "CCl_4", dot: false, font_size: 16 };
       state.callouts.push(co);
-      state.selection = { kind: "callout", id: co.id };
+      setSingleSelection("callout", co.id);
       setTool("select");
       renderAll();
       renderInspector();
@@ -1210,6 +1465,24 @@
       const movedKind = state.drag.kind;
       state.drag = null;
       state.snapHint = null;
+
+      if (movedKind === "marquee" && state.marqueeBox) {
+        const mb = state.marqueeBox;
+        state.marqueeBox = null;
+        const picked = [];
+        for (const p of state.parts) if (p.rendered && boxesIntersect(mb, p.rendered.bbox)) picked.push({ kind: "part", id: p.id });
+        for (const m of state.molecules) if (m.rendered && boxesIntersect(mb, m.rendered.bbox)) picked.push({ kind: "molecule", id: m.id });
+        for (const t of state.tubes) if (t.rendered && boxesIntersect(mb, t.rendered.bbox)) picked.push({ kind: "tube", id: t.id });
+        for (const c of state.callouts) if (c.rendered && boxesIntersect(mb, c.rendered.bbox)) picked.push({ kind: "callout", id: c.id });
+        for (const l of state.labels) if (l.rendered && boxesIntersect(mb, l.rendered.bbox)) picked.push({ kind: "label", id: l.id });
+        state.multiSel = picked;
+        state.selection = picked.length === 1 ? picked[0] : null;
+        setTool("select");
+        renderAll();
+        renderInspector();
+        return;
+      }
+
       if (movedKind !== "pan") {
         renderAll();
         renderInspector();
@@ -1223,7 +1496,7 @@
       finishTube();
       return;
     }
-    if (state.selection && state.selection.kind === "molecule") {
+    if (state.multiSel.length === 1 && state.multiSel[0].kind === "molecule") {
       openMoleculeForEdit(getSelectedItem());
     }
   });
@@ -1264,7 +1537,7 @@
         openMoleculeForNew();
       } else if (action === "export") {
         closeMobileSheets();
-        exportPngWithPreview(true);
+        exportPngWithPreview(true, state.quadMode);
       }
     });
   });
@@ -1273,6 +1546,23 @@
   document.getElementById("btn-close-left-sheet").addEventListener("click", closeMobileSheets);
   document.getElementById("btn-close-right-sheet").addEventListener("click", closeMobileSheets);
 
+  // Quad Mode wiring
+  document.getElementById("btn-quad-mode").addEventListener("click", toggleQuadMode);
+  document.querySelectorAll(".quad-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchQuadPanel(btn.dataset.panel));
+  });
+  document.getElementById("quad-layout").addEventListener("change", (e) => {
+    state.quadLayout = e.target.value;
+    pushHistory();
+  });
+  document.getElementById("btn-quad-export-svg").addEventListener("click", () => {
+    state.quadPanels[state.quadPanel] = clonePanelData();
+    const { svgText } = buildQuadExportSvg(state.quadPanels, state.themeName, state.background, state.quadLayout);
+    downloadBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), "chemistry-quad.svg");
+    showToast("已导出 A/B/C/D 四联图矢量 SVG");
+  });
+  document.getElementById("btn-quad-export-png").addEventListener("click", () => exportPngWithPreview(isMobile(), true));
+
   // Toolbar & Tabs
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchLeftTab(btn.dataset.tab));
@@ -1280,6 +1570,7 @@
   document.getElementById("apparatus-search").addEventListener("input", (e) => buildPalette(e.target.value));
   document.querySelectorAll(".tool-btn[data-tool]").forEach((btn) => btn.addEventListener("click", () => setTool(btn.dataset.tool)));
   document.getElementById("btn-open-mol").addEventListener("click", openMoleculeForNew);
+  document.getElementById("btn-select-all").addEventListener("click", selectAll);
 
   document.getElementById("btn-undo").addEventListener("click", undo);
   document.getElementById("btn-redo").addEventListener("click", redo);
@@ -1294,7 +1585,7 @@
   });
   document.getElementById("btn-clear").addEventListener("click", () => {
     state.parts = []; state.molecules = []; state.tubes = []; state.callouts = []; state.labels = [];
-    state.selection = null;
+    clearSelection();
     renderAll();
     renderInspector();
     pushHistory();
@@ -1315,14 +1606,21 @@
   document.getElementById("btn-zoom-out").addEventListener("click", () => { state.view.zoom = Math.max(0.35, state.view.zoom / 1.18); renderAll(); });
   document.getElementById("btn-zoom-reset").addEventListener("click", () => { centerViewOnContent(); renderAll(); });
 
-  // Export & PNG Preview Modal (for mobile long-press save!)
+  // Export & PNG Preview Modal
   let lastExport = null;
 
-  async function exportPngWithPreview(showModal) {
+  async function exportPngWithPreview(showModal, asQuad = false) {
     try {
-      const { svgText, width, height } = buildExportSvg(state, 16);
+      let res;
+      if (asQuad && state.quadMode) {
+        state.quadPanels[state.quadPanel] = clonePanelData();
+        res = buildQuadExportSvg(state.quadPanels, state.themeName, state.background, state.quadLayout);
+      } else {
+        res = buildExportSvg(state, 16);
+      }
+      const { svgText, width, height } = res;
       const pngBlob = await svgToPngBlob(svgText, width, height, 3, state.background);
-      lastExport = { svgText, pngBlob };
+      lastExport = { svgText, pngBlob, filename: asQuad && state.quadMode ? "chemistry-quad" : "chemistry-diagram" };
 
       if (showModal || isMobile()) {
         const reader = new FileReader();
@@ -1332,7 +1630,7 @@
         };
         reader.readAsDataURL(pngBlob);
       } else {
-        downloadBlob(pngBlob, "chemistry-diagram.png");
+        downloadBlob(pngBlob, `${lastExport.filename}.png`);
         showToast("已导出 3x 高清 PNG 文件");
       }
     } catch (err) {
@@ -1345,29 +1643,42 @@
   });
   document.getElementById("png-download-btn").addEventListener("click", () => {
     if (lastExport && lastExport.pngBlob) {
-      downloadBlob(lastExport.pngBlob, "chemistry-diagram.png");
+      downloadBlob(lastExport.pngBlob, `${lastExport.filename}.png`);
       showToast("已触发 PNG 下载");
     }
   });
   document.getElementById("png-download-svg-btn").addEventListener("click", () => {
     if (lastExport && lastExport.svgText) {
-      downloadBlob(new Blob([lastExport.svgText], { type: "image/svg+xml;charset=utf-8" }), "chemistry-diagram.svg");
+      downloadBlob(new Blob([lastExport.svgText], { type: "image/svg+xml;charset=utf-8" }), `${lastExport.filename}.svg`);
       showToast("已导出矢量 SVG 文件");
     }
   });
 
   document.getElementById("btn-export-svg").addEventListener("click", () => {
-    const { svgText } = buildExportSvg(state, 16);
-    downloadBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), "chemistry-diagram.svg");
+    let svgText, fname = "chemistry-diagram.svg";
+    if (state.quadMode) {
+      state.quadPanels[state.quadPanel] = clonePanelData();
+      svgText = buildQuadExportSvg(state.quadPanels, state.themeName, state.background, state.quadLayout).svgText;
+      fname = "chemistry-quad.svg";
+    } else {
+      svgText = buildExportSvg(state, 16).svgText;
+    }
+    downloadBlob(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }), fname);
     showToast("已导出矢量 SVG 文件");
   });
 
-  document.getElementById("btn-export-png").addEventListener("click", () => exportPngWithPreview(isMobile()));
+  document.getElementById("btn-export-png").addEventListener("click", () => exportPngWithPreview(isMobile(), state.quadMode));
 
   document.getElementById("btn-copy-png").addEventListener("click", async () => {
     try {
-      const { svgText, width, height } = buildExportSvg(state, 16);
-      const pngBlob = await svgToPngBlob(svgText, width, height, 3, state.background);
+      let res;
+      if (state.quadMode) {
+        state.quadPanels[state.quadPanel] = clonePanelData();
+        res = buildQuadExportSvg(state.quadPanels, state.themeName, state.background, state.quadLayout);
+      } else {
+        res = buildExportSvg(state, 16);
+      }
+      const pngBlob = await svgToPngBlob(res.svgText, res.width, res.height, 3, state.background);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
       showToast("高清 PNG 已复制到剪贴板，可直接 Ctrl+V 粘贴到 Word/WPS");
     } catch (err) {
@@ -1398,7 +1709,7 @@
         state.tubes = resolved.tubes;
         state.callouts = resolved.callouts;
         state.labels = resolved.labels;
-        state.selection = null;
+        clearSelection();
         centerViewOnContent();
         renderAll();
         renderInspector();
@@ -1413,8 +1724,15 @@
     e.target.value = "";
   });
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (strictly isolated when modal dialogs are open!)
   window.addEventListener("keydown", (e) => {
+    if (global.ChemMolEditor && global.ChemMolEditor.isOpen()) return;
+    const pngModal = document.getElementById("png-preview-modal");
+    if (pngModal && !pngModal.classList.contains("hidden")) {
+      if (e.key === "Escape") pngModal.classList.add("hidden");
+      return;
+    }
+
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
@@ -1423,6 +1741,9 @@
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redo();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      selectAll();
     } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
       e.preventDefault();
       duplicateSelection();
@@ -1434,6 +1755,7 @@
     } else if (e.key === "Escape") {
       setTool("select");
     } else if (e.key.toLowerCase() === "v") setTool("select");
+    else if (e.key.toLowerCase() === "b") setTool("marquee");
     else if (e.key.toLowerCase() === "t") setTool("tube");
     else if (e.key.toLowerCase() === "c") setTool("callout");
     else if (e.key.toLowerCase() === "l") setTool("label");
@@ -1449,7 +1771,7 @@
   buildPalette();
   buildPresetList();
   try {
-    const saved = localStorage.getItem("chem_diagram_draft_v2");
+    const saved = localStorage.getItem("chem_diagram_draft_v3");
     if (saved) {
       restoreSnapshot(saved);
       centerViewOnContent();

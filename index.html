@@ -17,13 +17,16 @@
         </svg>
         <div>
           <h1>化学试卷仪器图例编辑器</h1>
-          <span class="subtitle">黑白印刷矢量 · 拖拽拼装 · 有机结构式 · SVG / PNG 导出</span>
+          <span class="subtitle">黑白印刷矢量 · 拖拽拼装 · 有机结构式 · 四联题拼版</span>
         </div>
       </div>
 
       <div class="toolbar-group" id="toolbar-tools" role="toolbar" aria-label="绘图工具">
         <button class="tool-btn active" data-tool="select" title="选择与拖动 (V)">
           <span class="ico">⌖</span> 选择
+        </button>
+        <button class="tool-btn" data-tool="marquee" title="框选多选并整体拖动 (B)">
+          <span class="ico">⬚</span> 框选
         </button>
         <button class="tool-btn" data-tool="tube" title="绘制双线导气管 (T)">
           <span class="ico">⟋</span> 导气管
@@ -40,10 +43,12 @@
       </div>
 
       <div class="toolbar-group" id="toolbar-actions">
+        <button id="btn-select-all" class="icon-btn" title="全选整体拖动 (Ctrl/Cmd+A)">全选</button>
         <button id="btn-undo" class="icon-btn" title="撤销 (Ctrl/Cmd+Z)">↶<span class="hide-sm"> 撤销</span></button>
         <button id="btn-redo" class="icon-btn" title="重做 (Ctrl/Cmd+Y)">↷<span class="hide-sm"> 重做</span></button>
         <button id="btn-snap" class="icon-btn active" title="锚点智能吸附">🧲<span class="hide-sm"> 吸附</span></button>
         <button id="btn-grid" class="icon-btn active" title="显示辅助网格">⊞<span class="hide-sm"> 网格</span></button>
+        <button id="btn-quad-mode" class="icon-btn" title="切换单图 / A·B·C·D 选择题四联图拼版">⊞ 四联图</button>
         <button id="btn-clear" class="icon-btn danger" title="清空画布">清空</button>
         <button id="btn-start-tour" class="icon-btn" title="查看新手操作引导">？<span class="hide-sm"> 引导</span></button>
       </div>
@@ -81,13 +86,13 @@
 
         <div id="tab-apparatus" class="tab-panel active">
           <div class="search-box">
-            <input id="apparatus-search" type="search" placeholder="搜索仪器，如：分液漏斗、烧杯、试管..." />
+            <input id="apparatus-search" type="search" placeholder="搜索仪器，如：启普发生器、水浴、烧杯..." />
           </div>
           <div id="palette-list" class="palette-list"></div>
         </div>
 
         <div id="tab-presets" class="tab-panel">
-          <p class="panel-hint">点击一键载入经典实验装置，载入后可继续任意拖动、增删或修改标注。</p>
+          <p class="panel-hint">点击一键载入经典实验装置，载入后可框选整体拖动或微调参数。</p>
           <div id="preset-list" class="preset-list"></div>
           <div class="io-actions">
             <button id="btn-export-json" class="small-btn">保存 JSON 工程</button>
@@ -101,13 +106,31 @@
 
       <!-- Center: Interactive SVG Canvas -->
       <section class="canvas-area">
+        <!-- A/B/C/D Quad Exam Mode Bar -->
+        <div id="quad-bar" class="quad-bar hidden">
+          <div class="quad-tabs">
+            <button class="quad-tab active" data-panel="A">图 A</button>
+            <button class="quad-tab" data-panel="B">图 B</button>
+            <button class="quad-tab" data-panel="C">图 C</button>
+            <button class="quad-tab" data-panel="D">图 D</button>
+          </div>
+          <div class="quad-controls">
+            <select id="quad-layout" title="拼版排列">
+              <option value="2x2">2×2 田字格</option>
+              <option value="1x4">1×4 横排</option>
+            </select>
+            <button id="btn-quad-export-svg" class="small-btn">四联 SVG</button>
+            <button id="btn-quad-export-png" class="action-btn primary">汇总导出四联 PNG</button>
+          </div>
+        </div>
+
         <div id="mode-banner" class="mode-banner hidden"></div>
         <div id="canvas-viewport" class="canvas-viewport">
           <svg id="editor-svg" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
         <div class="canvas-statusbar">
           <span id="status-coords">X: 0, Y: 0</span>
-          <span id="status-hint">提示：拖入仪器后靠近接口自动吸附；双指可缩放画布</span>
+          <span id="status-hint">提示：Shift+点选或「框选」可整体移动装置；双指可缩放</span>
           <div class="zoom-controls">
             <button id="btn-zoom-out" title="缩小">−</button>
             <span id="zoom-label">100%</span>
@@ -145,18 +168,22 @@
   <div id="mol-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="有机物结构式画板">
     <div class="modal-card mol-modal-card">
       <div class="modal-head">
-        <h3>⬡ 有机物结构式画板（结构简式 / 键线式）</h3>
+        <h3>⬡ 有机物结构式画板（结构简式 / 键线式 / 反应式）</h3>
         <button id="mol-close-btn" class="icon-btn">✕</button>
       </div>
       <div class="mol-quickbar">
         <select id="mol-preset-select" title="常用有机物"></select>
         <div class="mol-parse-box">
-          <input id="mol-text-input" type="text" placeholder="速成输入，如 Ph-OH 或 CH3-CH(CH3)-COOH" />
+          <input id="mol-text-input" type="text" placeholder="如 Ph-OH、CH3-CH(CH3)-COOH 或 A + B ⇌ C" />
           <button id="mol-parse-btn" class="action-btn secondary">生成结构</button>
         </div>
         <select id="mol-style-select" title="显示风格">
           <option value="condensed">结构简式 (显式CH₃)</option>
           <option value="skeletal">键线式 (隐藏碳氢)</option>
+        </select>
+        <select id="mol-ring-style" title="苯环样式">
+          <option value="circle">苯环: 内圆圈</option>
+          <option value="kekule">苯环: 交替双键</option>
         </select>
       </div>
       <div class="mol-toolbar">
@@ -166,18 +193,19 @@
         <button class="mol-tool-btn" data-mtool="benzene">⬡ 苯环</button>
         <button class="mol-tool-btn" data-mtool="cyclohexane">⬡ 环己烷</button>
         <button class="mol-tool-btn" data-mtool="cyclopentane">⬠ 环戊烷</button>
+        <button class="mol-tool-btn" data-mtool="move">⤮ 移点</button>
         <button class="mol-tool-btn" data-mtool="label">Aa 改基团</button>
         <button class="mol-tool-btn" data-mtool="erase">⌫ 擦除</button>
         <button id="mol-undo-btn" class="small-btn">↶ 撤销</button>
         <button id="mol-clear-btn" class="small-btn">清空</button>
       </div>
       <div class="mol-pad-wrap">
-        <svg id="mol-pad-svg" viewBox="-180 -125 360 250" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="mol-pad-hint">在原子或空白处点按拖拽可按 30° 角接键；点已有键可切换单/双/叁键；先选下方基团再点原子即可替换</div>
+        <svg id="mol-pad-svg" viewBox="-190 -130 380 260" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="mol-pad-hint">点击原子智能朝空隙延键；拖到其他原子可成环；点已有键可用苯环/环己烷直接按边并环；支持 +/→/⇌ 反应式</div>
       </div>
       <div class="mol-groups-bar">
         <div id="mol-group-chips" class="mol-group-chips"></div>
-        <input id="mol-custom-group" type="text" placeholder="自定义基团如 C_2H_5" value="OH" />
+        <input id="mol-custom-group" type="text" placeholder="自定义如 C_2H_5" value="OH" />
       </div>
       <div class="modal-foot">
         <button id="mol-cancel-btn" class="action-btn secondary">取消</button>

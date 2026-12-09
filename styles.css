@@ -389,6 +389,45 @@ select {
   background: #e9edf3;
 }
 
+.quad-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.quad-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.quad-tab {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quad-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.quad-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .mode-banner {
   position: absolute;
   top: 10px;
