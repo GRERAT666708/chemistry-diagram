@@ -16,7 +16,7 @@ def build_standalone() -> Path:
 
     # Inline stylesheet(s)
     def _replace_css(match: re.Match[str]) -> str:
-        href = match.group(1)
+        href = match.group(1).split("?", 1)[0]
         css_path = ROOT / href
         css_text = css_path.read_text(encoding="utf-8")
         return f"<style>\n{css_text}\n  </style>"
@@ -29,7 +29,7 @@ def build_standalone() -> Path:
 
     # Inline local script(s)
     def _replace_js(match: re.Match[str]) -> str:
-        src = match.group(1)
+        src = match.group(1).split("?", 1)[0]
         js_path = ROOT / src
         js_text = js_path.read_text(encoding="utf-8").replace("</script>", r"<\/script>")
         return f"<script>\n/* --- {src} --- */\n{js_text}\n  </script>"
