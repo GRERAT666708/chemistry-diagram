@@ -282,19 +282,30 @@
     );
   }
 
-  // 6. 试管
+  // 6. 试管 (可选多孔隔板 / 具支管)
   function buildTestTube(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const width = Number(p.width ?? 22), height = Number(p.height ?? 118);
     const tilt = Number(p.tilt_deg ?? 0), liq = Number(p.liquid_level ?? 0);
     const solid = Boolean(p.solid_bottom);
+    const plate = Boolean(p.perforated_plate);
+    const sidearm = p.sidearm || "none"; // none | right | left
     const hw = width / 2, r = hw;
 
     const d =
       `M ${fmt(-hw - 2.5)},0 Q ${fmt(-hw)},1.5 ${fmt(-hw)},5 L ${fmt(-hw)},${fmt(height - r)} ` +
       `A ${fmt(r)} ${fmt(r)} 0 0 0 ${fmt(hw)} ${fmt(height - r)} L ${fmt(hw)},5 Q ${fmt(hw)},1.5 ${fmt(hw + 2.5)},0`;
     L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
+
+    const armY = 24;
+    let armTip = [hw, armY];
+    if (sidearm !== "none") {
+      const s = sidearm === "right" ? 1 : -1;
+      L.glass_body.push(elLine(s * hw, armY - 2.5, s * (hw + 24), armY - 2.5, sc, sm));
+      L.glass_body.push(elLine(s * hw, armY + 2.5, s * (hw + 24), armY + 2.5, sc, sm));
+      armTip = [s * (hw + 24), armY];
+    }
 
     const tw = (yy) => {
       if (yy > height - r) {
@@ -309,12 +320,17 @@
       const yTop = height * (1 - Math.min(0.85, liq));
       L.liquid.push(...renderLiquidRegion(tw, yTop, height - 1.5, theme, { inset: 2.2, tint: theme.liquidTint1 }));
     }
+    if (plate) {
+      const py = height * 0.56;
+      L.glass_detail.push(elLine(-hw + 1.5, py, hw - 1.5, py, sc, 2.0, "3,2.5"));
+      L.liquid.push(...renderGranules(tw, py - 14, py - 1.5, theme, 2.5, 4.0));
+    }
 
     return finalizePart(
       "test_tube",
       L,
-      { mouth: [0, 0], clamp_mid: [0, height * 0.32], body_mid: [0, height * 0.55], bottom: [0, height] },
-      [-hw - 3, -2, hw + 3, height + 2],
+      { mouth: [0, 0], clamp_mid: [0, height * 0.32], body_mid: [0, height * 0.55], bottom: [0, height], sidearm_tip: armTip },
+      [-hw - (sidearm === "left" ? 26 : 3), -2, hw + (sidearm === "right" ? 26 : 3), height + 2],
       x,
       y,
       tilt
@@ -642,16 +658,34 @@
     );
   }
 
-  // 16. 冷凝管
+  // 16. 冷凝管 (直形 / 球形 / 蛇形)
   function buildCondenser(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const len = Number(p.length ?? 165), tilt = Number(p.tilt_deg ?? 18), kind = p.kind || "straight";
     const hl = len / 2, jhl = len * 0.34, jr = 12, ir = 3.2;
 
-    L.glass_body.push(elLine(-hl, -ir, hl, -ir, sc, sm));
-    L.glass_body.push(elLine(-hl, ir, hl, ir, sc, sm));
-    if (kind === "spherical") {
+    if (kind === "coil") {
+      // Straight outer jacket + helical inner cooling coil (蛇形冷凝管)
+      const jd =
+        `M ${fmt(-hl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} L ${fmt(hl)},${fmt(-ir)} ` +
+        `M ${fmt(-hl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)} L ${fmt(hl)},${fmt(ir)}`;
+      L.glass_body.push(elPath(jd, sc, sm));
+      const turns = 7;
+      const seg = (jhl * 1.85) / turns;
+      const startX = -jhl * 0.92;
+      let coilD = `M ${fmt(-hl + 6)},0 L ${fmt(startX)},0 `;
+      const amp = jr - 4;
+      for (let i = 0; i < turns; i++) {
+        const cx0 = startX + i * seg, cxm = cx0 + seg * 0.5, cx1 = cx0 + seg;
+        const dir = i % 2 === 0 ? -1 : 1;
+        coilD += `Q ${fmt(cxm)},${fmt(dir * amp * 1.45)} ${fmt(cx1)},0 `;
+      }
+      coilD += `L ${fmt(hl - 6)},0`;
+      L.glass_detail.push(elPath(coilD, sc, sm * 0.95));
+    } else if (kind === "spherical") {
+      L.glass_body.push(elLine(-hl, -ir, hl, -ir, sc, sm));
+      L.glass_body.push(elLine(-hl, ir, hl, ir, sc, sm));
       const n = 4, seg = (jhl * 2) / n;
       let dt = `M ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} `;
       let db = `M ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} `;
@@ -665,12 +699,16 @@
       L.glass_body.push(elPath(dt, sc, sm));
       L.glass_body.push(elPath(db, sc, sm));
     } else {
+      L.glass_body.push(elLine(-hl, -ir, hl, -ir, sc, sm));
+      L.glass_body.push(elLine(-hl, ir, hl, ir, sc, sm));
       const jd =
         `M ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} ` +
         `M ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)}`;
       L.glass_body.push(elPath(jd, sc, sm));
     }
-    const inX = jhl - 16, outX = -jhl + 16;
+    const swap = Boolean(p.swap_ports);
+    const inX = swap ? -jhl + 16 : jhl - 16;
+    const outX = swap ? jhl - 16 : -jhl + 16;
     L.glass_detail.push(elLine(inX - 2.5, jr, inX - 2.5, jr + 14, sc, sm));
     L.glass_detail.push(elLine(inX + 2.5, jr, inX + 2.5, jr + 14, sc, sm));
     L.glass_detail.push(elLine(outX - 2.5, -jr, outX - 2.5, -jr - 14, sc, sm));
@@ -1132,11 +1170,13 @@
           ],
         },
         {
-          type: "test_tube", label: "试管", defaults: { width: 22, height: 118, tilt_deg: 0, liquid_level: 0.35, solid_bottom: false },
+          type: "test_tube", label: "试管", defaults: { width: 22, height: 118, tilt_deg: 0, liquid_level: 0.35, solid_bottom: false, perforated_plate: false, sidearm: "none" },
           schema: [
             { key: "tilt_deg", label: "倾斜角度", type: "range", min: -180, max: 180, step: 2 },
             { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.8, step: 0.05 },
             { key: "solid_bottom", label: "底部固体", type: "boolean" },
+            { key: "perforated_plate", label: "多孔隔板+固体", type: "boolean" },
+            { key: "sidearm", label: "具支管方向", type: "select", options: [["none", "无支管"], ["right", "右支管"], ["left", "左支管"]] },
             { key: "height", label: "管长", type: "range", min: 80, max: 160, step: 4 },
           ],
         },
@@ -1219,9 +1259,9 @@
         {
           type: "condenser", label: "冷凝管", defaults: { length: 160, tilt_deg: 18, kind: "straight" },
           schema: [
-            { key: "kind", label: "管型", type: "select", options: [["straight", "直形"], ["spherical", "球形"]] },
+            { key: "kind", label: "管型", type: "select", options: [["straight", "直形"], ["spherical", "球形"], ["coil", "蛇形 (回流)"]] },
             { key: "length", label: "长度", type: "range", min: 110, max: 220, step: 5 },
-            { key: "tilt_deg", label: "倾斜角度", type: "range", min: -45, max: 45, step: 2 },
+            { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
           ],
         },
       ],
@@ -1374,9 +1414,25 @@
     return fn(x, y, theme, merged);
   }
 
+  function registerItems(categoryName, items, builders) {
+    Object.assign(BUILDERS, builders);
+    let cat = CATALOG.find((c) => c.category === categoryName);
+    if (!cat) {
+      cat = { category: categoryName, items: [] };
+      CATALOG.push(cat);
+    }
+    for (const it of items) {
+      cat.items.push(it);
+      META_BY_TYPE[it.type] = it;
+    }
+  }
+
   global.ChemApparatus = {
     CATALOG,
     META_BY_TYPE,
     createApparatus,
+    registerItems,
+    emptyLayers,
+    finalizePart,
   };
 })(window);

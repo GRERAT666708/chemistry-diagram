@@ -3,7 +3,18 @@
 
   const { fmt, LAYER_ORDER } = global.ChemSVG;
   const { getTheme } = global.ChemTheme;
-  const { BOND_LEN, buildMoleculePart, createRingData, parseCondensedToMolecule, ORGANIC_PRESETS } = global.ChemMolecule;
+  const {
+    BOND_LEN,
+    AUTO_HYDRIDE_VALENCE,
+    EXPLICIT_HYDRIDE_MAP,
+    stripSubMarkers,
+    getAtomValenceInfo,
+    getAtomHybridization,
+    buildMoleculePart,
+    createRingData,
+    parseCondensedToMolecule,
+    ORGANIC_PRESETS,
+  } = global.ChemMolecule;
 
   const GROUP_CHIPS = [
     { text: "C", display: "C (自动H)" },
@@ -32,6 +43,7 @@
     activeIsSymbol: false,
     style: "condensed",
     ringStyle: "circle", // circle | kekule
+    strictValence: true,
     atoms: [],
     bonds: [],
     aromaticRings: [],
@@ -40,6 +52,16 @@
     drag: null,
     viewBox: { x: -190, y: -130, w: 380, h: 260 },
   };
+
+  let toastTimer = null;
+  function padToast(msg) {
+    const el = document.getElementById("toast");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+  }
 
   function cloneMol() {
     return JSON.stringify({
@@ -81,16 +103,34 @@
     return document.getElementById("mol-pad-svg");
   }
 
+  function getAromaticIdSet(rings = mState.aromaticRings) {
+    const set = new Set();
+    for (const r of rings) {
+      for (const id of r.atomIds || []) set.add(id);
+    }
+    return set;
+  }
+
   function computePadViewBox() {
-    if (!mState.atoms.length) return { x: -190, y: -130, w: 380, h: 260 };
+    const svg = getPadSvg();
+    const rect = svg ? svg.getBoundingClientRect() : null;
+    const aspect = rect && rect.width > 10 && rect.height > 10 ? rect.width / rect.height : 380 / 260;
+
+    if (!mState.atoms.length) {
+      const h = 240;
+      const w = Math.max(360, h * aspect);
+      return { x: -w * 0.5, y: -h * 0.5, w, h };
+    }
     const xs = mState.atoms.map((a) => a.x);
     const ys = mState.atoms.map((a) => a.y);
     const minX = Math.min(-150, Math.min(...xs) - 55);
     const maxX = Math.max(150, Math.max(...xs) + 55);
-    const minY = Math.min(-105, Math.min(...ys) - 45);
-    const maxY = Math.max(105, Math.max(...ys) + 45);
-    const w = Math.max(380, maxX - minX);
-    const h = Math.max(260, maxY - minY);
+    const minY = Math.min(-95, Math.min(...ys) - 42);
+    const maxY = Math.max(95, Math.max(...ys) + 42);
+    let w = Math.max(360, maxX - minX);
+    let h = Math.max(220, maxY - minY);
+    if (w / h < aspect) w = h * aspect;
+    else h = w / aspect;
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
     return { x: cx - w * 0.5, y: cy - h * 0.5, w, h };
@@ -98,6 +138,16 @@
 
   function clientToPad(clientX, clientY) {
     const svg = getPadSvg();
+    if (svg && typeof svg.getScreenCTM === "function") {
+      const ctm = svg.getScreenCTM();
+      if (ctm) {
+        const pt = svg.createSVGPoint();
+        pt.x = clientX;
+        pt.y = clientY;
+        const local = pt.matrixTransform(ctm.inverse());
+        return [local.x, local.y];
+      }
+    }
     const rect = svg.getBoundingClientRect();
     const vb = mState.viewBox;
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
@@ -135,8 +185,21 @@
     return best;
   }
 
-  // Pick angle farthest from existing bonds when user taps an atom without dragging
-  function smartFreeAngle(atom) {
+  function normalizeAngle(ang) {
+    let a = ang % (2 * Math.PI);
+    if (a <= -Math.PI) a += 2 * Math.PI;
+    if (a > Math.PI) a -= 2 * Math.PI;
+    return a;
+  }
+
+  function angleDiff(a, b) {
+    let d = Math.abs(normalizeAngle(a - b));
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    return d;
+  }
+
+  // Physics-guided extension angle: sp -> 180°, sp² -> 120° / ring bisector, sp³ -> 120° zig-zag
+  function smartFreeAngle(atom, candidateOrder = 1) {
     const byId = Object.fromEntries(mState.atoms.map((a) => [a.id, a]));
     const usedAngles = [];
     for (const b of mState.bonds) {
@@ -146,7 +209,51 @@
         usedAngles.push(Math.atan2(byId[b.from].y - atom.y, byId[b.from].x - atom.x));
       }
     }
-    if (!usedAngles.length) return -Math.PI / 6;
+    if (!usedAngles.length) {
+      return candidateOrder === 3 ? 0 : -Math.PI / 6;
+    }
+
+    const aromIds = getAromaticIdSet();
+    const hyb = getAtomHybridization(atom, mState.bonds, aromIds);
+
+    // sp geometry (triple bond or cumulated double bond): 180° opposite when 1 neighbor exists
+    if ((hyb === "sp" || candidateOrder === 3) && usedAngles.length === 1) {
+      return normalizeAngle(usedAngles[0] + Math.PI);
+    }
+
+    // Ring vertex or V-junction (2 existing bonds): outward bisector (~120°)
+    if (usedAngles.length === 2) {
+      const vx = Math.cos(usedAngles[0]) + Math.cos(usedAngles[1]);
+      const vy = Math.sin(usedAngles[0]) + Math.sin(usedAngles[1]);
+      if (Math.hypot(vx, vy) > 0.1) {
+        return Math.atan2(-vy, -vx);
+      }
+    }
+
+    // 1 existing bond with sp2/sp3: prefer ±120° zig-zag away from existing atoms
+    if (usedAngles.length === 1) {
+      const cands = [
+        normalizeAngle(usedAngles[0] + (2 * Math.PI) / 3),
+        normalizeAngle(usedAngles[0] - (2 * Math.PI) / 3),
+      ];
+      // Pick the candidate further from surrounding atoms
+      let best = cands[0];
+      let bestClearance = -1;
+      for (const ang of cands) {
+        const px = atom.x + BOND_LEN * Math.cos(ang);
+        const py = atom.y + BOND_LEN * Math.sin(ang);
+        let minDist = Infinity;
+        for (const other of mState.atoms) {
+          if (other.id === atom.id) continue;
+          minDist = Math.min(minDist, Math.hypot(other.x - px, other.y - py));
+        }
+        if (minDist > bestClearance + 1) {
+          bestClearance = minDist;
+          best = ang;
+        }
+      }
+      return best;
+    }
 
     let bestAng = 0;
     let bestScore = -1;
@@ -154,9 +261,7 @@
       const cand = -Math.PI + (k * Math.PI) / 6;
       let minDiff = Math.PI;
       for (const u of usedAngles) {
-        let diff = Math.abs(cand - u);
-        if (diff > Math.PI) diff = 2 * Math.PI - diff;
-        if (diff < minDiff) minDiff = diff;
+        minDiff = Math.min(minDiff, angleDiff(cand, u));
       }
       if (minDiff > bestScore + 1e-3) {
         bestScore = minDiff;
@@ -166,22 +271,104 @@
     return bestAng;
   }
 
-  function snap30(startPt, curPt, startAtom) {
+  function snap30(startPt, curPt, startAtom, candidateOrder = 1) {
     const dx = curPt[0] - startPt[0], dy = curPt[1] - startPt[1];
     const dist = Math.hypot(dx, dy);
     if (dist < 10) {
-      const ang = startAtom ? smartFreeAngle(startAtom) : -Math.PI / 6;
+      const ang = startAtom ? smartFreeAngle(startAtom, candidateOrder) : (candidateOrder === 3 ? 0 : -Math.PI / 6);
       return [
         Number((startPt[0] + BOND_LEN * Math.cos(ang)).toFixed(2)),
         Number((startPt[1] + BOND_LEN * Math.sin(ang)).toFixed(2)),
       ];
     }
+
+    let ang = Math.atan2(dy, dx);
+    const aromIds = getAromaticIdSet();
+    if (startAtom && (candidateOrder === 3 || getAtomHybridization(startAtom, mState.bonds, aromIds) === "sp")) {
+      const idealSp = smartFreeAngle(startAtom, candidateOrder);
+      if (angleDiff(ang, idealSp) < (18 * Math.PI) / 180) {
+        ang = idealSp;
+        return [
+          Number((startPt[0] + BOND_LEN * Math.cos(ang)).toFixed(2)),
+          Number((startPt[1] + BOND_LEN * Math.sin(ang)).toFixed(2)),
+        ];
+      }
+    }
+
     const step = Math.PI / 6;
-    const ang = Math.round(Math.atan2(dy, dx) / step) * step;
+    ang = Math.round(ang / step) * step;
     return [
       Number((startPt[0] + BOND_LEN * Math.cos(ang)).toFixed(2)),
       Number((startPt[1] + BOND_LEN * Math.sin(ang)).toFixed(2)),
     ];
+  }
+
+  // Validate whether an atom can absorb `deltaOrder` new bond order under chemical valence rules
+  function checkAtomDeltaValence(atom, deltaOrder, bonds = mState.bonds, rings = mState.aromaticRings) {
+    if (!atom) return { ok: true };
+    const aromIds = getAromaticIdSet(rings);
+    const info = getAtomValenceInfo(atom, bonds, aromIds);
+    if (info.isSymbol) {
+      return { ok: false, reason: "反应符号 (+/→/⇌) 不能连接共价键" };
+    }
+    if (deltaOrder <= 0) return { ok: true, reducible: false };
+
+    const nextBondSum = Math.round((info.bondOrderSum + deltaOrder) * 100) / 100;
+    if (info.reducible) {
+      if (nextBondSum > info.maxValence + 1e-6) {
+        return {
+          ok: false,
+          reason: `${info.element} 原子最多形成 ${info.maxValence} 个共价键（当前已占 ${info.bondOrderSum}，不可再连 +${deltaOrder}）`,
+        };
+      }
+      return { ok: true, reduceToElem: !atom.autoH ? info.element : null };
+    }
+
+    if (nextBondSum > info.maxBondCapacity + 1e-6) {
+      const labelClean = stripSubMarkers(atom.label || info.element);
+      return {
+        ok: false,
+        reason: `「${labelClean}」最多连接 ${info.maxBondCapacity} 个共价键（不可超价）`,
+      };
+    }
+    return { ok: true, reduceToElem: null };
+  }
+
+  function applyAutoHydrideReduction(atom) {
+    if (!atom || atom.autoH || atom.isSymbol) return;
+    const clean = stripSubMarkers(atom.label);
+    const hyd = EXPLICIT_HYDRIDE_MAP[clean];
+    if (hyd && AUTO_HYDRIDE_VALENCE[hyd.elem]) {
+      atom.label = hyd.elem;
+      atom.autoH = true;
+    }
+  }
+
+  function collectValenceIssues() {
+    const aromIds = getAromaticIdSet();
+    const issues = [];
+    for (const a of mState.atoms) {
+      const info = getAtomValenceInfo(a, mState.bonds, aromIds);
+      if (info.overValence) {
+        issues.push({ atom: a, info });
+      }
+    }
+    return issues;
+  }
+
+  function updateValenceBadge() {
+    const badge = document.getElementById("mol-valence-badge");
+    if (!badge) return;
+    const issues = collectValenceIssues();
+    if (!issues.length) {
+      badge.className = "mol-valence-badge ok";
+      badge.textContent = mState.strictValence ? "✓ 价键合规" : "✓ 价键合规 (纠错模式)";
+      return;
+    }
+    const first = issues[0];
+    const lbl = stripSubMarkers(first.atom.label || first.info.element);
+    badge.className = "mol-valence-badge warn";
+    badge.textContent = `⚠ ${issues.length} 处超价 (${lbl}: ${first.info.totalValence}/${first.info.maxValence}价)`;
   }
 
   function loadMolData(data) {
@@ -242,19 +429,28 @@
       }
     }
 
+    const aromIds = getAromaticIdSet();
     for (const a of mState.atoms) {
-      const col = a.isSymbol ? "#16a34a" : "#1f5eff";
-      parts.push(`<circle cx="${fmt(a.x)}" cy="${fmt(a.y)}" r="5" fill="rgba(31,94,255,0.12)" stroke="${col}" stroke-width="0.9" pointer-events="none"/>`);
+      const info = getAtomValenceInfo(a, mState.bonds, aromIds);
+      if (info.overValence) {
+        parts.push(`<circle cx="${fmt(a.x)}" cy="${fmt(a.y)}" r="10.5" fill="rgba(239,68,68,0.16)" stroke="#dc2626" stroke-width="1.4" pointer-events="none"/>`);
+        parts.push(`<text x="${fmt(a.x + 9)}" y="${fmt(a.y - 9)}" font-size="8.5" font-weight="700" fill="#dc2626" pointer-events="none">${info.totalValence}/${info.maxValence}</text>`);
+      } else {
+        const col = a.isSymbol ? "#16a34a" : "#1f5eff";
+        parts.push(`<circle cx="${fmt(a.x)}" cy="${fmt(a.y)}" r="5" fill="rgba(31,94,255,0.12)" stroke="${col}" stroke-width="0.9" pointer-events="none"/>`);
+      }
     }
 
     if (mState.drag && mState.drag.mode === "bond") {
       const [sx, sy] = mState.drag.startPt;
       const [ex, ey] = mState.drag.endPt;
-      parts.push(`<line x1="${fmt(sx)}" y1="${fmt(sy)}" x2="${fmt(ex)}" y2="${fmt(ey)}" stroke="#1f5eff" stroke-width="1.8" stroke-dasharray="4,2" pointer-events="none"/>`);
-      parts.push(`<circle cx="${fmt(ex)}" cy="${fmt(ey)}" r="4.5" fill="#1f5eff" pointer-events="none"/>`);
+      const strokeCol = mState.drag.invalid ? "#dc2626" : "#1f5eff";
+      parts.push(`<line x1="${fmt(sx)}" y1="${fmt(sy)}" x2="${fmt(ex)}" y2="${fmt(ey)}" stroke="${strokeCol}" stroke-width="1.8" stroke-dasharray="4,2" pointer-events="none"/>`);
+      parts.push(`<circle cx="${fmt(ex)}" cy="${fmt(ey)}" r="4.5" fill="${strokeCol}" pointer-events="none"/>`);
     }
 
     svg.innerHTML = parts.join("");
+    updateValenceBadge();
   }
 
   function syncControls() {
@@ -262,8 +458,73 @@
     if (selStyle) selStyle.value = mState.style;
     const selRing = document.getElementById("mol-ring-style");
     if (selRing) selRing.value = mState.ringStyle;
+    const chkStrict = document.getElementById("mol-strict-valence");
+    if (chkStrict) chkStrict.checked = mState.strictValence;
     document.querySelectorAll(".mol-tool-btn").forEach((b) => b.classList.toggle("active", b.dataset.mtool === mState.tool));
     document.querySelectorAll(".mol-group-chip").forEach((b) => b.classList.toggle("active", b.dataset.group === mState.activeGroup));
+  }
+
+  function tryMergeRing(ring, aromatic) {
+    // Simulate ring merge first to enforce strict valence without corrupting state
+    const simAtoms = mState.atoms.map((a) => ({ ...a }));
+    const simBonds = mState.bonds.map((b) => ({ ...b }));
+    const simRings = mState.aromaticRings.map((r) => ({ atomIds: [...(r.atomIds || [])] }));
+    const touchedExisting = new Set();
+
+    const idMap = {};
+    for (const na of ring.atoms) {
+      let ex = null, bestD = 10;
+      for (const ea of simAtoms) {
+        const d = Math.hypot(ea.x - na.x, ea.y - na.y);
+        if (d < bestD) { bestD = d; ex = ea; }
+      }
+      if (ex) {
+        idMap[na.id] = ex.id;
+        touchedExisting.add(ex.id);
+        if (aromatic) {
+          ex.autoH = false;
+          ex.aromatic = true;
+        } else if (mState.strictValence && !ex.autoH && EXPLICIT_HYDRIDE_MAP[stripSubMarkers(ex.label)]) {
+          applyAutoHydrideReduction(ex);
+        }
+      } else {
+        idMap[na.id] = na.id;
+        simAtoms.push({ ...na });
+      }
+    }
+
+    for (const nb of ring.bonds) {
+      const f = idMap[nb.from], t = idMap[nb.to];
+      const exist = simBonds.find((b) => (b.from === f && b.to === t) || (b.from === t && b.to === f));
+      if (!exist) {
+        simBonds.push({ from: f, to: t, order: nb.order });
+      } else if (aromatic && exist.order === 1) {
+        exist.order = 1.5;
+      }
+    }
+    for (const ar of ring.aromaticRings) {
+      simRings.push({ atomIds: ar.atomIds.map((id) => idMap[id]) });
+    }
+
+    if (mState.strictValence) {
+      const aromSet = getAromaticIdSet(simRings);
+      for (const eid of touchedExisting) {
+        const a = simAtoms.find((x) => x.id === eid);
+        if (!a) continue;
+        const info = getAtomValenceInfo(a, simBonds, aromSet);
+        if (info.overValence) {
+          padToast(`无法成环：原子 ${stripSubMarkers(a.label)} 将达到 ${info.totalValence} 价（上限 ${info.maxValence} 价）`);
+          return false;
+        }
+      }
+    }
+
+    mState.atoms = simAtoms;
+    mState.bonds = simBonds;
+    mState.aromaticRings = simRings;
+    renderPad();
+    pushMolHistory();
+    return true;
   }
 
   // Fuse ring onto an existing bond, or attach onto an atom along its free direction, or drop at click point
@@ -282,8 +543,7 @@
         const edgeLen = Math.hypot(dx, dy) || r;
         const apothem = (edgeLen * 0.5) / Math.tan(Math.PI / sides);
         const rad = (edgeLen * 0.5) / Math.sin(Math.PI / sides);
-        let nx = -dy / edgeLen, ny = dx / edgeLen;
-        // Pick normal pointing toward the side where other atoms are sparser
+        const nx = -dy / edgeLen, ny = dx / edgeLen;
         const scoreSide = (sx, sy) =>
           mState.atoms.reduce((acc, a) => acc + (Math.hypot(a.x - sx, a.y - sy) < rad * 1.1 ? 1 : 0), 0);
         const c1 = [mx + nx * apothem, my + ny * apothem];
@@ -294,47 +554,21 @@
           cx = c1[0]; cy = c1[1];
         }
         rotOffset = Math.atan2(a1.y - cy, a1.x - cx);
-        // Build ring using exact radius rad
         const ring = createRingData(cx, cy, sides, rad, aromatic, mState.uid + 1, rotOffset);
         mState.uid += sides + 2;
-        mergeRingIntoState(ring, aromatic);
+        tryMergeRing(ring, aromatic);
         return;
       }
     } else if (hitAtom) {
       const ang = smartFreeAngle(hitAtom);
       cx = hitAtom.x + r * Math.cos(ang);
       cy = hitAtom.y + r * Math.sin(ang);
-      rotOffset = ang + Math.PI; // place a vertex right on hitAtom
+      rotOffset = ang + Math.PI;
     }
 
     const ring = createRingData(cx, cy, sides, r, aromatic, mState.uid + 1, rotOffset);
     mState.uid += sides + 2;
-    mergeRingIntoState(ring, aromatic);
-  }
-
-  function mergeRingIntoState(ring, aromatic) {
-    const idMap = {};
-    for (const na of ring.atoms) {
-      const ex = findAtomNear([na.x, na.y], 10);
-      if (ex) {
-        idMap[na.id] = ex.id;
-        if (aromatic) { ex.autoH = false; ex.aromatic = true; }
-      } else {
-        idMap[na.id] = na.id;
-        mState.atoms.push(na);
-      }
-    }
-    for (const nb of ring.bonds) {
-      const f = idMap[nb.from], t = idMap[nb.to];
-      if (!mState.bonds.some((b) => (b.from === f && b.to === t) || (b.from === t && b.to === f))) {
-        mState.bonds.push({ from: f, to: t, order: nb.order });
-      }
-    }
-    for (const ar of ring.aromaticRings) {
-      mState.aromaticRings.push({ atomIds: ar.atomIds.map((id) => idMap[id]) });
-    }
-    renderPad();
-    pushMolHistory();
+    tryMergeRing(ring, aromatic);
   }
 
   function bindPadEvents() {
@@ -383,6 +617,14 @@
         mState.ringStyle = e.target.value;
         renderPad();
         pushMolHistory();
+      });
+    }
+    const strictChk = document.getElementById("mol-strict-valence");
+    if (strictChk) {
+      strictChk.addEventListener("change", (e) => {
+        mState.strictValence = e.target.checked;
+        renderPad();
+        padToast(mState.strictValence ? "已开启严格价键规则（遵循 C4 / N3 / O2 上限）" : "已切换至纠错出题模式（允许故意超价并标红提示）");
       });
     }
 
@@ -476,7 +718,6 @@
         const hitBond = findBondNear(pt, 10);
         if (hitBond) {
           mState.bonds = mState.bonds.filter((b) => b !== hitBond);
-          // Clean up orphaned plain carbons left behind after deleting a bond
           const connected = new Set();
           mState.bonds.forEach((b) => { connected.add(b.from); connected.add(b.to); });
           if (mState.atoms.length > 1) {
@@ -491,14 +732,32 @@
       if (mState.tool === "label") {
         const hitAtom = findAtomNear(pt, 16);
         const grp = mState.activeGroup || "C";
+        const clean = stripSubMarkers(grp);
         if (hitAtom) {
-          hitAtom.label = grp;
-          hitAtom.autoH = grp === "C";
-          hitAtom.isSymbol = mState.activeIsSymbol;
+          if (mState.strictValence) {
+            const aromSet = getAromaticIdSet();
+            if (mState.activeIsSymbol && mState.bonds.some((b) => b.from === hitAtom.id || b.to === hitAtom.id)) {
+              padToast("已有化学键的原子不能改为反应符号");
+              return;
+            }
+            const isAuto = Boolean(AUTO_HYDRIDE_VALENCE[clean]);
+            const candidate = { ...hitAtom, label: grp, autoH: isAuto, isSymbol: mState.activeIsSymbol };
+            const info = getAtomValenceInfo(candidate, mState.bonds, aromSet);
+            if (info.overValence) {
+              padToast(`无法改为「${clean}」：当前已有 ${info.bondOrderSum} 个化学键，将超过 ${info.maxValence} 价上限`);
+              return;
+            }
+            hitAtom.label = isAuto ? clean : grp;
+            hitAtom.autoH = isAuto;
+            hitAtom.isSymbol = mState.activeIsSymbol;
+          } else {
+            hitAtom.label = grp;
+            hitAtom.autoH = grp === "C";
+            hitAtom.isSymbol = mState.activeIsSymbol;
+          }
           renderPad();
           pushMolHistory();
         } else if (mState.activeIsSymbol) {
-          // Allow placing standalone '+' / '→' / '⇌' directly on empty canvas
           mState.atoms.push({ id: nextAtomId(), x: pt[0], y: pt[1], label: grp, autoH: false, isSymbol: true });
           renderPad();
           pushMolHistory();
@@ -511,9 +770,42 @@
       if (!hitAtom) {
         const hitBond = findBondNear(pt, 8);
         if (hitBond) {
-          hitBond.order = hitBond.order === order ? (order % 3) + 1 : order;
+          let nextOrder = hitBond.order === order ? (order % 3) + 1 : order;
+          const byId = Object.fromEntries(mState.atoms.map((a) => [a.id, a]));
+          const a1 = byId[hitBond.from], a2 = byId[hitBond.to];
+          if (hitBond.order === 1.5 && mState.strictValence) {
+            padToast("苯环共轭键不可直接改为普通双/叁键");
+            return;
+          }
+          const delta = nextOrder - Number(hitBond.order || 1);
+          if (mState.strictValence && delta > 0) {
+            const c1 = checkAtomDeltaValence(a1, delta);
+            const c2 = checkAtomDeltaValence(a2, delta);
+            if (!c1.ok || !c2.ok) {
+              if (hitBond.order > 1 && mState.tool === "bond1") {
+                nextOrder = 1; // cycle down gracefully when cannot upgrade to triple
+              } else {
+                padToast(!c1.ok ? c1.reason : c2.reason);
+                return;
+              }
+            }
+          }
+          if (mState.strictValence && nextOrder > hitBond.order) {
+            applyAutoHydrideReduction(a1);
+            applyAutoHydrideReduction(a2);
+          }
+          hitBond.order = nextOrder;
           renderPad();
           pushMolHistory();
+          return;
+        }
+      }
+
+      // Strict check at start atom before initiating a new bond drag
+      if (hitAtom && mState.strictValence) {
+        const cStart = checkAtomDeltaValence(hitAtom, order);
+        if (!cStart.ok) {
+          padToast(cStart.reason);
           return;
         }
       }
@@ -525,7 +817,8 @@
         startAtomId: hitAtom ? hitAtom.id : null,
         startAtom: hitAtom || null,
         startPt,
-        endPt: snap30(startPt, pt, hitAtom),
+        endPt: snap30(startPt, pt, hitAtom, order),
+        invalid: false,
       };
       svg.setPointerCapture(e.pointerId);
       renderPad();
@@ -549,9 +842,16 @@
       if (nearEnd && nearEnd.id !== mState.drag.startAtomId) {
         mState.drag.endPt = [nearEnd.x, nearEnd.y];
         mState.drag.endAtomId = nearEnd.id;
+        if (mState.strictValence) {
+          const exist = mState.bonds.find((b) => (b.from === mState.drag.startAtomId && b.to === nearEnd.id) || (b.from === nearEnd.id && b.to === mState.drag.startAtomId));
+          const delta = exist ? (mState.drag.order - Number(exist.order || 1)) : mState.drag.order;
+          const okEnd = checkAtomDeltaValence(nearEnd, delta);
+          mState.drag.invalid = !okEnd.ok;
+        }
       } else {
-        mState.drag.endPt = snap30(mState.drag.startPt, pt, mState.drag.startAtom);
+        mState.drag.endPt = snap30(mState.drag.startPt, pt, mState.drag.startAtom, mState.drag.order);
         mState.drag.endAtomId = null;
+        mState.drag.invalid = false;
       }
       renderPad();
     });
@@ -567,29 +867,41 @@
         return;
       }
 
-      let a1;
-      if (d.startAtomId) {
-        a1 = mState.atoms.find((a) => a.id === d.startAtomId);
-      } else {
-        a1 = { id: nextAtomId(), x: d.startPt[0], y: d.startPt[1], label: "C", autoH: true };
-        mState.atoms.push(a1);
-      }
+      let a1 = d.startAtomId ? mState.atoms.find((a) => a.id === d.startAtomId) : null;
+      let a2 = d.endAtomId ? mState.atoms.find((a) => a.id === d.endAtomId) : findAtomNear(d.endPt, 10);
+      if (a2 && a1 && a2.id === a1.id) a2 = null;
 
-      let a2;
-      if (d.endAtomId) {
-        a2 = mState.atoms.find((a) => a.id === d.endAtomId);
-      } else {
-        const near = findAtomNear(d.endPt, 10);
-        if (near && near.id !== a1.id) {
-          a2 = near;
-        } else {
-          a2 = { id: nextAtomId(), x: d.endPt[0], y: d.endPt[1], label: "C", autoH: true };
-          mState.atoms.push(a2);
+      const existing = a1 && a2
+        ? mState.bonds.find((b) => (b.from === a1.id && b.to === a2.id) || (b.from === a2.id && b.to === a1.id))
+        : null;
+      const deltaOrder = existing ? (d.order - Number(existing.order || 1)) : d.order;
+
+      if (mState.strictValence && deltaOrder > 0) {
+        if (a1) {
+          const c1 = checkAtomDeltaValence(a1, deltaOrder);
+          if (!c1.ok) { padToast(c1.reason); renderPad(); return; }
+        }
+        if (a2) {
+          const c2 = checkAtomDeltaValence(a2, deltaOrder);
+          if (!c2.ok) { padToast(c2.reason); renderPad(); return; }
         }
       }
 
+      if (!a1) {
+        a1 = { id: nextAtomId(), x: d.startPt[0], y: d.startPt[1], label: "C", autoH: true };
+        mState.atoms.push(a1);
+      } else if (mState.strictValence) {
+        applyAutoHydrideReduction(a1);
+      }
+
+      if (!a2) {
+        a2 = { id: nextAtomId(), x: d.endPt[0], y: d.endPt[1], label: "C", autoH: true };
+        mState.atoms.push(a2);
+      } else if (mState.strictValence) {
+        applyAutoHydrideReduction(a2);
+      }
+
       if (a1 && a2 && a1.id !== a2.id) {
-        const existing = mState.bonds.find((b) => (b.from === a1.id && b.to === a2.id) || (b.from === a2.id && b.to === a1.id));
         if (existing) {
           existing.order = d.order;
         } else {

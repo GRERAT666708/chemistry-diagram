@@ -331,6 +331,188 @@
         };
       },
     },
+    {
+      id: "orbital_hybrid_compare",
+      name: "物质结构：电子云、杂化轨道与 σ/π 键",
+      desc: "s 电子云密度点图 + 2pz 哑铃轨道 + sp³ 杂化 + p-p σ 键与 π 键对比",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "o1", type: "orbital_cloud", x: 140, y: 170, params: { kind: "s_dots", show_axes: true, show_label: true, scale: 0.92 } },
+            { id: "o2", type: "orbital_cloud", x: 300, y: 170, params: { kind: "pz", show_axes: true, show_phase: true, show_label: true, scale: 0.92 } },
+            { id: "o3", type: "orbital_cloud", x: 465, y: 170, params: { kind: "sp3", show_axes: false, show_phase: true, show_label: true, scale: 0.95 } },
+            { id: "o4", type: "orbital_cloud", x: 210, y: 318, params: { kind: "sigma_pp", show_phase: true, show_label: true, scale: 0.95 } },
+            { id: "o5", type: "orbital_cloud", x: 410, y: 318, params: { kind: "pi_pp", show_phase: true, show_label: true, scale: 0.95 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "vsepr_compare",
+      name: "物质结构：VSEPR 常见空间构型",
+      desc: "直线形 CO₂ + V 形 H₂O + 三角锥 NH₃ + 正四面体 CH₄ 对比",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "v1", type: "vsepr_model", x: 145, y: 175, params: { geometry: "linear", render_style: "ball_stick", center_label: "C", ligand_label: "O", show_angle: true, scale: 0.92 } },
+            { id: "v2", type: "vsepr_model", x: 310, y: 175, params: { geometry: "bent_2e", render_style: "ball_stick", center_label: "O", ligand_label: "H", show_lone_pairs: true, show_angle: true, scale: 0.92 } },
+            { id: "v3", type: "vsepr_model", x: 475, y: 175, params: { geometry: "trigonal_pyramidal", render_style: "ball_stick", center_label: "N", ligand_label: "H", show_lone_pairs: true, show_angle: true, scale: 0.92 } },
+            { id: "v4", type: "vsepr_model", x: 225, y: 325, params: { geometry: "tetrahedral", render_style: "ball_stick", center_label: "C", ligand_label: "H", show_polyhedron: true, show_angle: true, scale: 0.95 } },
+            { id: "v5", type: "vsepr_model", x: 410, y: 325, params: { geometry: "octahedral", render_style: "wedge", center_label: "S", ligand_label: "F", show_polyhedron: true, show_angle: true, scale: 0.95 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "electron_config_compare",
+      name: "物质结构：原子结构与电子排布图",
+      desc: "Na⁺/Cl⁻ 原子结构示意图 + 基态 N 原子与 Cr 价电子排布图",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "a1", type: "atom_shell", x: 165, y: 170, params: { preset: "Na+", scale: 1.0 } },
+            { id: "a2", type: "atom_shell", x: 345, y: 170, params: { preset: "Cl-", scale: 1.0 } },
+            { id: "b1", type: "orbital_box", x: 205, y: 290, params: { preset: "N_ground", arrow_style: "half", scale: 1.05 } },
+            { id: "b2", type: "orbital_box", x: 435, y: 290, params: { preset: "Cr_valence", arrow_style: "half", scale: 1.05 } },
+          ],
+          labels: [
+            { target: { anchor: "a1.bottom", dx: 0, dy: 14 }, text: "Na^+", anchor: "middle" },
+            { target: { anchor: "a2.bottom", dx: 0, dy: 14 }, text: "Cl^-", anchor: "middle" },
+            { target: { anchor: "b1.top", dx: 0, dy: -12 }, text: "基态 N 原子", anchor: "middle", font_size: 12.5 },
+            { target: { anchor: "b2.top", dx: 0, dy: -12 }, text: "基态 Cr 价电子", anchor: "middle", font_size: 12.5 },
+          ],
+        };
+      },
+    },
+    {
+      id: "crystal_cells_compare",
+      name: "物质结构：高频晶体晶胞模型",
+      desc: "体心立方 (bcc) + 面心立方 (fcc) + NaCl 晶胞 + 金刚石晶胞",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "c1", type: "crystal_cell", x: 175, y: 175, params: { kind: "bcc", show_coords: true, show_legend: true, scale: 0.92 } },
+            { id: "c2", type: "crystal_cell", x: 365, y: 175, params: { kind: "fcc", show_coords: true, show_legend: true, scale: 0.92 } },
+            { id: "c3", type: "crystal_cell", x: 175, y: 335, params: { kind: "nacl", show_coords: true, show_legend: true, scale: 0.92 } },
+            { id: "c4", type: "crystal_cell", x: 365, y: 335, params: { kind: "diamond", show_coords: true, show_legend: true, scale: 0.92 } },
+          ],
+        };
+      },
+    },
+    {
+      id: "organic_reflux_prep",
+      name: "有机合成回流制备（三颈烧瓶）",
+      desc: "磁力加热搅拌 + 三颈烧瓶 + 恒压滴液漏斗 + 球形冷凝回流 + 温度计",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "stirrer", type: "magnetic_stirrer", x: 260, y: 362, params: { width: 112, heating_on: true, with_stir_bar: false } },
+            { id: "flask", type: "three_neck_flask", align: { anchor: "base_center", to: "stirrer.top_surface", dy: -1 }, params: { bulb_r: 44, liquid_level: 0.38, with_stir_bar: true } },
+            { id: "condenser", type: "condenser", align: { anchor: "inlet", to: "flask.center_mouth", dy: 4 }, params: { kind: "spherical", length: 152, tilt_deg: -90, swap_ports: true } },
+            { id: "funnel", type: "constant_pressure_funnel", align: { anchor: "stem_tip_center", to: "flask.left_mouth", dx: -4, dy: 8 }, params: { body_height: 54, stem_length: 26, liquid_level: 0.48, stopcock_open: false } },
+            { id: "therm", type: "thermometer", align: { anchor: "bulb", to: "flask.bulb_center", dx: 24, dy: -2 }, params: { length: 116, mercury_frac: 0.48 } },
+          ],
+          callouts: [
+            { target: "condenser.water_in", text: "冷却水进", direction: "right", length: 24, font_size: 12 },
+            { target: "condenser.water_out", text: "出水", direction: "left", length: 24, font_size: 12 },
+          ],
+        };
+      },
+    },
+    {
+      id: "salt_bridge_cell",
+      name: "盐桥双液原电池",
+      desc: "Zn/Cu 双烧杯半电池 + U形盐桥 + 灵敏电流计 G",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "beaker_l", type: "beaker", x: 182, y: 325, params: { width: 92, height: 96, spout: "left", liquid_level: 0.6 } },
+            { id: "beaker_r", type: "beaker", x: 338, y: 325, params: { width: 92, height: 96, spout: "right", liquid_level: 0.6 } },
+            { id: "bridge", type: "salt_bridge", x: 260, y: 288, params: { span: 108, height: 76 } },
+            { id: "elec_l", type: "electrode", x: 162, y: 218, params: { width: 10, height: 96, filled: true } },
+            { id: "elec_r", type: "electrode", x: 358, y: 218, params: { width: 10, height: 96, filled: false } },
+            { id: "meter", type: "ammeter", x: 260, y: 150, params: { kind: "G" } },
+          ],
+          tubes: [
+            { points: ["elec_l.top", { anchor: "elec_l.top", dx: 0, dy: -46 }, "meter.left_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+            { points: ["elec_r.top", { anchor: "elec_r.top", dx: 0, dy: -46 }, "meter.right_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+          ],
+          labels: [
+            { target: { anchor: "elec_l.top", dx: -14, dy: 4 }, text: "Zn", anchor: "end" },
+            { target: { anchor: "elec_r.top", dx: 14, dy: 4 }, text: "Cu", anchor: "start" },
+          ],
+          callouts: [
+            { target: { anchor: "beaker_l.liquid_surface", dx: -24, dy: 20 }, text: "ZnSO_4溶液", direction: "left", length: 28, font_size: 13 },
+            { target: { anchor: "beaker_r.liquid_surface", dx: 24, dy: 20 }, text: "CuSO_4溶液", direction: "right", length: 28, font_size: 13 },
+          ],
+        };
+      },
+    },
+    {
+      id: "membrane_electrolysis",
+      name: "双室离子交换膜电解池",
+      desc: "阳/阴离子交换膜双室电解槽 + 直流电源 + 电极气泡",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "cell", type: "electrolytic_cell", x: 260, y: 325, params: { width: 170, height: 102, membrane: "cation", left_level: 0.65, right_level: 0.65, show_label: true } },
+            { id: "power", type: "ammeter", x: 260, y: 142, params: { kind: "power" } },
+            { id: "bub_l", type: "bubbles", x: 202, y: 278, params: { count: 4 } },
+            { id: "bub_r", type: "bubbles", x: 318, y: 278, params: { count: 4 } },
+          ],
+          tubes: [
+            { points: ["cell.left_term", { anchor: "cell.left_term", dx: 0, dy: -46 }, "power.left_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+            { points: ["cell.right_term", { anchor: "cell.right_term", dx: 0, dy: -46 }, "power.right_term"], corner_radius: 4, outer_width: 2.0, inner_width: 0 },
+          ],
+          labels: [
+            { target: { anchor: "cell.left_term", dx: -14, dy: 4 }, text: "阳极", anchor: "end", font_size: 13 },
+            { target: { anchor: "cell.right_term", dx: 14, dy: 4 }, text: "阴极", anchor: "start", font_size: 13 },
+          ],
+        };
+      },
+    },
+    {
+      id: "gas_volume_measure",
+      name: "固液控速制气与量气管测体积",
+      desc: "多孔隔板具支试管 + 注射器/分液漏斗 + U形量气管/水准管",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "tube", type: "test_tube", x: 170, y: 192, params: { width: 24, height: 120, perforated_plate: true, sidearm: "right", liquid_level: 0.4 } },
+            { id: "stand", type: "retort_stand", x: 112, y: 330, params: { base_width: 118, rod_height: 200, rod_side: "left", attachments: [{ type: "clamp", y: -142, reach: 58, jaw_radius: 11 }] } },
+            { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "tube.mouth", dy: 5 }, params: { top_width: 26, bot_width: 21, height: 14 } },
+            { id: "funnel", type: "separatory_funnel", align: { anchor: "stem_tip_center", to: "stopper.bottom", dy: 10 }, params: { shape: "pear", liquid_level: 0.42, two_layers: false, stem_length: 30 } },
+            { id: "burette", type: "gas_burette", x: 335, y: 322, params: { span: 68, height: 144, left_level: 0.46, right_level: 0.64 } },
+          ],
+          tubes: [
+            { points: ["tube.sidearm_tip", { anchor: "tube.sidearm_tip", dx: 42, dy: 0 }, { anchor: "burette.gas_inlet", dx: 0, dy: -20 }, "burette.gas_inlet"], corner_radius: 8 },
+          ],
+        };
+      },
+    },
+    {
+      id: "hard_tube_reduction",
+      name: "硬质玻璃管还原 + 尾气收集",
+      desc: "硬质玻璃管与瓷舟 + 铁架台 + 酒精灯 + 洗气瓶 + 安全气球",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "htube", type: "hard_glass_tube", x: 235, y: 212, params: { width: 170, radius: 11, with_boat: true, solid_pile: true } },
+            { id: "stand", type: "retort_stand", x: 145, y: 335, params: { base_width: 138, rod_height: 195, rod_side: "left", attachments: [{ type: "clamp", y: -122, reach: 82, jaw_radius: 10 }] } },
+            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "htube.bottom_mid", dy: 88 }, params: { lit: true, scale: 0.85 } },
+            { id: "wash", type: "wash_bottle", x: 405, y: 335, params: { width: 66, height: 100, liquid_level: 0.45, flow: "left_to_right" } },
+            { id: "balloon", type: "balloon", align: { anchor: "neck", to: "wash.outlet_top", dy: 1 }, params: { balloon_state: "half", tilt_deg: 10 } },
+          ],
+          tubes: [
+            { points: [{ anchor: "htube.left_mouth", dx: -36, dy: 0 }, "htube.left_mouth"], corner_radius: 4 },
+            { points: ["htube.right_mouth", { anchor: "htube.right_mouth", dx: 28, dy: 0 }, { anchor: "wash.inlet_top", dx: 0, dy: -18 }, "wash.inlet_top"], corner_radius: 8 },
+          ],
+          callouts: [
+            { target: { anchor: "htube.left_mouth", dx: -36, dy: 0 }, text: "H_2/CO", direction: "left", length: 24, font_size: 13 },
+          ],
+        };
+      },
+    },
   ];
 
   global.ChemPresets = { PRESETS, resolveSpecToSceneState };

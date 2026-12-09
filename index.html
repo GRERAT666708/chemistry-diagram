@@ -86,7 +86,7 @@
 
         <div id="tab-apparatus" class="tab-panel active">
           <div class="search-box">
-            <input id="apparatus-search" type="search" placeholder="搜索仪器，如：启普发生器、水浴、烧杯..." />
+            <input id="apparatus-search" type="search" placeholder="搜索仪器/模型：三颈烧瓶、恒压漏斗、盐桥、VSEPR..." />
           </div>
           <div id="palette-list" class="palette-list"></div>
         </div>
@@ -185,6 +185,10 @@
           <option value="circle">苯环: 内圆圈</option>
           <option value="kekule">苯环: 交替双键</option>
         </select>
+        <label class="mol-strict-toggle" title="关闭后可故意画出5键碳等错误结构，用于出纠错题">
+          <input type="checkbox" id="mol-strict-valence" checked />
+          <span>严格价键(C≤4)</span>
+        </label>
       </div>
       <div class="mol-toolbar">
         <button class="mol-tool-btn active" data-mtool="bond1">／ 单键</button>
@@ -198,10 +202,11 @@
         <button class="mol-tool-btn" data-mtool="erase">⌫ 擦除</button>
         <button id="mol-undo-btn" class="small-btn">↶ 撤销</button>
         <button id="mol-clear-btn" class="small-btn">清空</button>
+        <span id="mol-valence-badge" class="mol-valence-badge ok">✓ 价键合规</span>
       </div>
       <div class="mol-pad-wrap">
         <svg id="mol-pad-svg" viewBox="-190 -130 380 260" xmlns="http://www.w3.org/2000/svg"></svg>
-        <div class="mol-pad-hint">点击原子智能朝空隙延键；拖到其他原子可成环；点已有键可用苯环/环己烷直接按边并环；支持 +/→/⇌ 反应式</div>
+        <div class="mol-pad-hint">遵循C4/N3/O2价键与sp(180°)/sp²(120°)构型；从 CH₃ 延键自动降为 CH₂；取消勾选「严格价键」可出改错题</div>
       </div>
       <div class="mol-groups-bar">
         <div id="mol-group-chips" class="mol-group-chips"></div>
@@ -258,6 +263,8 @@
   <script src="js/theme.js"></script>
   <script src="js/svg-primitives.js"></script>
   <script src="js/apparatus-lib.js"></script>
+  <script src="js/apparatus-extra.js"></script>
+  <script src="js/structure-lib.js"></script>
   <script src="js/molecule.js"></script>
   <script src="js/connectors.js"></script>
   <script src="js/presets.js"></script>

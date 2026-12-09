@@ -788,10 +788,35 @@
             pSec.appendChild(
               makeSelectRow(field.label, String(curVal), field.options, (v) => {
                 sel.params[field.key] = v;
+                if (field.key === "preset" && global.ChemStructure) {
+                  if (sel.type === "atom_shell" && global.ChemStructure.ATOM_SHELL_PRESETS[v]) {
+                    sel.params.nucleus = global.ChemStructure.ATOM_SHELL_PRESETS[v].nucleus;
+                    sel.params.shells = global.ChemStructure.ATOM_SHELL_PRESETS[v].shells;
+                    renderInspector();
+                  } else if (sel.type === "orbital_box" && global.ChemStructure.ORBITAL_BOX_PRESETS[v]) {
+                    sel.params.notation = global.ChemStructure.ORBITAL_BOX_PRESETS[v];
+                    renderInspector();
+                  }
+                }
                 renderAll();
                 pushHistory();
               })
             );
+          } else if (field.type === "text") {
+            const { row } = makeTextRowWithInput(
+              field.label,
+              String(curVal ?? ""),
+              (v) => {
+                sel.params[field.key] = v;
+                if ((sel.type === "atom_shell" && (field.key === "nucleus" || field.key === "shells")) ||
+                    (sel.type === "orbital_box" && field.key === "notation")) {
+                  sel.params.preset = "custom";
+                }
+                renderAll();
+              },
+              () => pushHistory()
+            );
+            pSec.appendChild(row);
           }
         }
         inspectorBodyEl.appendChild(pSec);

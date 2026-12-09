@@ -25,8 +25,70 @@
     "C2H5": "H_5C_2",
     "C_2H_5": "H_5C_2",
     "SH": "HS",
+    "PH2": "H_2P",
+    "PH_2": "H_2P",
+    "SiH3": "H_3Si",
+    "SiH_3": "H_3Si",
     "CN": "NC",
     "SO3H": "HO_3S",
+    "SO_3H": "HO_3S",
+  };
+
+  // Element & functional-group chemical valence table
+  const AUTO_HYDRIDE_VALENCE = {
+    C: 4,
+    Si: 4,
+    N: 3,
+    P: 3,
+    B: 3,
+    O: 2,
+    S: 2,
+  };
+
+  // Clean formula -> { elem, hCount, fixedMaxBonds } for explicit labels
+  const EXPLICIT_HYDRIDE_MAP = {
+    C: { elem: "C", h: 0 },
+    CH: { elem: "C", h: 1 }, HC: { elem: "C", h: 1 },
+    CH2: { elem: "C", h: 2 }, H2C: { elem: "C", h: 2 },
+    CH3: { elem: "C", h: 3 }, H3C: { elem: "C", h: 3 },
+    CH4: { elem: "C", h: 4 }, H4C: { elem: "C", h: 4 },
+    Si: { elem: "Si", h: 0 },
+    SiH: { elem: "Si", h: 1 }, HSi: { elem: "Si", h: 1 },
+    SiH2: { elem: "Si", h: 2 }, H2Si: { elem: "Si", h: 2 },
+    SiH3: { elem: "Si", h: 3 }, H3Si: { elem: "Si", h: 3 },
+    SiH4: { elem: "Si", h: 4 },
+    N: { elem: "N", h: 0 },
+    NH: { elem: "N", h: 1 }, HN: { elem: "N", h: 1 },
+    NH2: { elem: "N", h: 2 }, H2N: { elem: "N", h: 2 },
+    NH3: { elem: "N", h: 3 }, H3N: { elem: "N", h: 3 },
+    P: { elem: "P", h: 0 },
+    PH: { elem: "P", h: 1 }, HP: { elem: "P", h: 1 },
+    PH2: { elem: "P", h: 2 }, H2P: { elem: "P", h: 2 },
+    PH3: { elem: "P", h: 3 },
+    O: { elem: "O", h: 0 },
+    OH: { elem: "O", h: 1 }, HO: { elem: "O", h: 1 },
+    H2O: { elem: "O", h: 2 }, OH2: { elem: "O", h: 2 },
+    S: { elem: "S", h: 0 },
+    SH: { elem: "S", h: 1 }, HS: { elem: "S", h: 1 },
+    H2S: { elem: "S", h: 2 },
+    B: { elem: "B", h: 0 },
+    BH: { elem: "B", h: 1 },
+    BH2: { elem: "B", h: 2 },
+    BH3: { elem: "B", h: 3 },
+  };
+
+  // Fixed-attachment multi-atom / monovalent labels (cannot shed H when drawing more bonds)
+  const FIXED_VALENCE_MAP = {
+    H: 1, D: 1, F: 1, Cl: 1, Br: 1, I: 1, X: 1, R: 1,
+    CHO: 1, OHC: 1,
+    COOH: 1, HOOC: 1,
+    NO2: 1, O2N: 1,
+    CN: 1, NC: 1,
+    SO3H: 1, HO3S: 1,
+    C2H5: 1, H5C2: 1,
+    Ph: 1, C6H5: 1,
+    COO: 2, OCO: 2, CO: 2, SO2: 2,
+    "N+": 4, "NH4+": 0, "CO2": 0, "H2": 0, "O2": 0, "N2": 0, "Cl2": 0, "HCl": 0, "HBr": 0,
   };
 
   function stripSubMarkers(s) {
@@ -34,11 +96,17 @@
   }
 
   function isPlainCarbonLabel(clean) {
-    return clean === "C" || /^CH[123]?$/.test(clean) || /^H[123]?C$/.test(clean);
+    return clean === "C" || /^CH[1234]?$/.test(clean) || /^H[1234]?C$/.test(clean);
   }
 
   function isReactionSymbol(clean) {
     return ["+", "→", "⇌", "=", "⟶", "⇄"].includes(clean);
+  }
+
+  function formatElementHydride(elem, hCount) {
+    if (hCount <= 0) return elem;
+    if (hCount === 1) return `${elem}H`;
+    return `${elem}H_${hCount}`;
   }
 
   function estimateLabelSize(text, fs) {
@@ -54,13 +122,123 @@
   }
 
   function computeValenceUsed(atomId, bonds) {
-    let sum = 0;
+    let regularSum = 0;
+    let aromCount = 0;
     for (const b of bonds) {
       if (b.from === atomId || b.to === atomId) {
-        sum += Number(b.order || 1);
+        const ord = Number(b.order || 1);
+        if (Math.abs(ord - 1.5) < 1e-4) {
+          aromCount += 1;
+        } else {
+          regularSum += ord;
+        }
       }
     }
-    return sum;
+    // In aromatic systems (benzene deg 2 => 3 valences; fused naphthalene bridgehead deg 3 => 4 valences)
+    const aromContribution = aromCount > 0 ? (aromCount >= 2 ? aromCount + 1 : 1.5) : 0;
+    return Math.round((regularSum + aromContribution) * 100) / 100;
+  }
+
+  // Unified chemical valence check for an atom or functional group
+  function getAtomValenceInfo(atom, bonds, aromaticAtomIds = null) {
+    const raw = (atom.label || "C").trim();
+    const clean = stripSubMarkers(raw);
+    if (atom.isSymbol || isReactionSymbol(clean)) {
+      return {
+        isSymbol: true,
+        element: clean,
+        maxValence: Infinity,
+        maxBondCapacity: Infinity,
+        bondOrderSum: 0,
+        explicitH: 0,
+        totalValence: 0,
+        overValence: false,
+        reducible: false,
+      };
+    }
+
+    const bondSum = computeValenceUsed(atom.id, bonds);
+    const isAromatic = Boolean(atom.aromatic || (aromaticAtomIds && aromaticAtomIds.has(atom.id)));
+
+    if (atom.autoH && AUTO_HYDRIDE_VALENCE[clean]) {
+      const maxV = AUTO_HYDRIDE_VALENCE[clean];
+      return {
+        isSymbol: false,
+        element: clean,
+        maxValence: maxV,
+        maxBondCapacity: maxV,
+        bondOrderSum: bondSum,
+        explicitH: Math.max(0, Math.round(maxV - bondSum)),
+        totalValence: Math.max(bondSum, Math.round(bondSum * 10) / 10),
+        overValence: bondSum > maxV + 1e-6,
+        reducible: true,
+      };
+    }
+
+    const hyd = EXPLICIT_HYDRIDE_MAP[clean];
+    if (hyd) {
+      const maxV = AUTO_HYDRIDE_VALENCE[hyd.elem];
+      // If marked autoH, remaining valence goes to H; otherwise explicit H counts toward valence!
+      const hUsed = atom.autoH ? Math.max(0, Math.round(maxV - bondSum)) : (isAromatic ? 0 : hyd.h);
+      const totalV = Math.round((bondSum + hUsed) * 100) / 100;
+      return {
+        isSymbol: false,
+        element: hyd.elem,
+        maxValence: maxV,
+        maxBondCapacity: maxV,
+        bondOrderSum: bondSum,
+        explicitH: hUsed,
+        totalValence: totalV,
+        overValence: bondSum > maxV + 1e-6 || totalV > maxV + 1e-6,
+        reducible: !isAromatic && bondSum <= maxV + 1e-6,
+      };
+    }
+
+    if (Object.prototype.hasOwnProperty.call(FIXED_VALENCE_MAP, clean)) {
+      const cap = FIXED_VALENCE_MAP[clean];
+      return {
+        isSymbol: false,
+        element: clean,
+        maxValence: cap,
+        maxBondCapacity: cap,
+        bondOrderSum: bondSum,
+        explicitH: 0,
+        totalValence: bondSum,
+        overValence: bondSum > cap + 1e-6,
+        reducible: false,
+      };
+    }
+
+    // Fallback for custom user groups (e.g. C_3H_7, SO_2Cl): allow at least 4 unless known
+    return {
+      isSymbol: false,
+      element: clean,
+      maxValence: 4,
+      maxBondCapacity: 4,
+      bondOrderSum: bondSum,
+      explicitH: 0,
+      totalValence: bondSum,
+      overValence: bondSum > 4 + 1e-6,
+      reducible: false,
+    };
+  }
+
+  // Returns sp / sp2 / sp3 hybridization state based on incident bonds
+  function getAtomHybridization(atom, bonds, aromaticAtomIds = null) {
+    if (!atom || atom.isSymbol) return "none";
+    if (atom.aromatic || (aromaticAtomIds && aromaticAtomIds.has(atom.id))) return "sp2";
+    let dblCount = 0;
+    let trpCount = 0;
+    for (const b of bonds) {
+      if (b.from !== atom.id && b.to !== atom.id) continue;
+      const ord = Number(b.order || 1);
+      if (ord >= 3) trpCount += 1;
+      else if (ord >= 2) dblCount += 1;
+      else if (ord === 1.5) return "sp2";
+    }
+    if (trpCount >= 1 || dblCount >= 2) return "sp";
+    if (dblCount === 1) return "sp2";
+    return "sp3";
   }
 
   function getEffectiveAtomLabel(atom, bonds, style, aromaticAtomIds) {
@@ -74,17 +252,21 @@
     }
     if (style === "skeletal") {
       const deg = bonds.filter((b) => b.from === atom.id || b.to === atom.id).length;
-      if ((isPlainCarbonLabel(clean) || atom.autoH) && deg > 0) return "";
+      if ((isPlainCarbonLabel(clean) || (atom.autoH && clean === "C")) && deg > 0) return "";
       if (isPlainCarbonLabel(clean) && deg === 0) return "CH_4";
+      if (atom.autoH && AUTO_HYDRIDE_VALENCE[clean]) {
+        const used = computeValenceUsed(atom.id, bonds);
+        const hCount = Math.max(0, Math.round(AUTO_HYDRIDE_VALENCE[clean] - used));
+        return formatElementHydride(clean, hCount);
+      }
       return raw;
     }
-    // Condensed structural mode
-    if (atom.autoH || clean === "C") {
+    // Condensed structural mode: auto-compute H count for C, Si, N, P, O, S, B
+    if (atom.autoH && AUTO_HYDRIDE_VALENCE[clean]) {
+      const maxV = AUTO_HYDRIDE_VALENCE[clean];
       const used = computeValenceUsed(atom.id, bonds);
-      const hCount = Math.max(0, Math.round(4 - used));
-      if (hCount === 0) return "C";
-      if (hCount === 1) return "CH";
-      return `CH_${hCount}`;
+      const hCount = Math.max(0, Math.round(maxV - used));
+      return formatElementHydride(clean, hCount);
     }
     return raw;
   }
@@ -123,13 +305,10 @@
     function boxMargin(info, box, sign) {
       if (!box || !info || !info.text) return 0;
       const [bw, bh] = box;
-      // Anchor shift keeps bonded atom near endpoint; only trim along direction toward text body
       let halfW = bw * 0.5;
       if (info.anchor === "start") {
-        // Text extends to +x from (x - 5.5)
         halfW = (ux * sign > 0) ? Math.max(4, bw - 5.5) : 5.5;
       } else if (info.anchor === "end") {
-        // Text extends to -x from (x + 5.5)
         halfW = (ux * sign < 0) ? Math.max(4, bw - 5.5) : 5.5;
       }
       const tx = Math.abs(ux) > 1e-4 ? (halfW + 3.0) / Math.abs(ux) : 999;
@@ -140,7 +319,6 @@
     const m1 = boxMargin(info1, box1, 1);
     const m2 = boxMargin(info2, box2, -1);
     if (m1 + m2 >= len - 4) {
-      // Keep a minimal visible bond stub so short bonds between wide groups never disappear
       const mid = (m1 / Math.max(1, m1 + m2)) * (len - 6);
       const s1 = Math.max(0, mid);
       const s2 = Math.min(len, s1 + 6);
@@ -162,7 +340,7 @@
     const bonds = (p.bonds || []).map((b) => ({ ...b }));
     const aromaticRings = (p.aromaticRings || []).map((r) => ({ ...r }));
     const style = p.style || "condensed";
-    const ringStyle = p.ringStyle || "circle"; // "circle" | "kekule"
+    const ringStyle = p.ringStyle || "circle";
     const scale = Number(p.scale ?? 1.0);
     const fs = 14 * scale;
     const sw = 1.45 * Math.max(0.85, scale);
@@ -187,7 +365,7 @@
     for (const a of wAtoms) atomsById[a.id] = a;
 
     const aromaticAtomIds = new Set();
-    const aromaticBondOrder = new Map(); // bondKey -> 1 | 2 when ringStyle === 'kekule'
+    const aromaticBondOrder = new Map();
     for (const ring of aromaticRings) {
       const ids = ring.atomIds || [];
       for (const id of ids) aromaticAtomIds.add(id);
@@ -325,7 +503,7 @@
     return { atoms, bonds, aromaticRings };
   }
 
-  // Single molecule condensed text parser (supports Ph at any position, branches, double/triple bonds)
+  // Single molecule condensed text parser (supports Ph, sp linear triple bonds, branches, heteroatoms)
   function parseSingleMolecule(expr, style = "condensed", offsetX = 0, idPrefix = "a") {
     const src = String(expr || "").trim().replace(/\s+/g, "").replace(/—/g, "-").replace(/#/g, "≡");
     if (!src) return null;
@@ -338,12 +516,14 @@
 
     function addAtom(x, y, label) {
       const clean = stripSubMarkers(label);
+      const hyd = EXPLICIT_HYDRIDE_MAP[clean];
+      const isAutoElem = Boolean(hyd && ["C", "N", "O", "S", "P", "Si"].includes(hyd.elem) && isPlainCarbonLabel(clean));
       const atom = {
         id: nextAtomId(),
         x,
         y,
-        label,
-        autoH: clean === "C",
+        label: isAutoElem ? hyd.elem : label,
+        autoH: isAutoElem || Boolean(AUTO_HYDRIDE_VALENCE[clean]),
       };
       atoms.push(atom);
       return atom;
@@ -398,7 +578,9 @@
     let curX = offsetX;
     let prevAtom = null;
     let prevTok = "";
+    let prevOrder = 1;
     let branchToggle = -1;
+    let zigIdx = 0;
 
     while (pos < src.length) {
       const bondOrder = prevAtom ? readBond() : 1;
@@ -426,7 +608,6 @@
           a.aromatic = true;
           a.label = "C";
         });
-        // Re-link bonds to new ids
         ring.bonds.length = 0;
         for (let i = 0; i < 6; i++) {
           ring.bonds.push({ from: ring.atoms[i].id, to: ring.atoms[(i + 1) % 6].id, order: 1.5 });
@@ -442,19 +623,29 @@
         }
         prevAtom = ring.atoms[0];
         prevTok = "C";
+        prevOrder = 1;
         curX = ring.atoms[0].x + 42;
       } else {
         if (prevAtom) {
           const gap = Math.max(stepWidth(prevTok), stepWidth(tok));
           curX += gap - 10;
         }
-        const yOff = style === "skeletal" && atoms.length > 0 ? (atoms.length % 2 === 1 ? -16 : 0) : 0;
+        // Keep sp (triple bond or cumulated double bonds) strictly 180° horizontal even in skeletal mode
+        const isLinearSp = bondOrder === 3 || prevOrder === 3 || (prevOrder === 2 && bondOrder === 2);
+        let yOff = 0;
+        if (style === "skeletal" && prevAtom && !isLinearSp) {
+          zigIdx += 1;
+          yOff = zigIdx % 2 === 1 ? -16 : 0;
+        } else if (prevAtom && isLinearSp) {
+          yOff = prevAtom.y;
+        }
         const node = addAtom(curX, yOff, tok);
         if (prevAtom) {
           bonds.push({ from: prevAtom.id, to: node.id, order: bondOrder });
         }
         prevAtom = node;
         prevTok = tok;
+        prevOrder = bondOrder;
         curX += 10;
         branchToggle = -1;
       }
@@ -479,7 +670,6 @@
     const raw = String(expr || "").trim();
     if (!raw) return null;
 
-    // Detect reaction equation operators (+, →, ⇌, ->, <=>)
     const normalized = raw
       .replace(/<=>|<->/g, " ⇌ ")
       .replace(/->/g, " → ")
@@ -608,6 +798,13 @@
 
   global.ChemMolecule = {
     BOND_LEN,
+    AUTO_HYDRIDE_VALENCE,
+    EXPLICIT_HYDRIDE_MAP,
+    FIXED_VALENCE_MAP,
+    stripSubMarkers,
+    computeValenceUsed,
+    getAtomValenceInfo,
+    getAtomHybridization,
     buildMoleculePart,
     createRingData,
     parseCondensedToMolecule,
