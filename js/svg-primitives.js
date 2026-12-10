@@ -115,10 +115,26 @@
     const rowStep = opts.rowStep ?? 5.0;
     const inset = opts.inset ?? 2.6;
     const drawTop = opts.drawTopSurface ?? true;
+    const wavyTop = Boolean(opts.wavyTop);
     const drawBottom = opts.drawBottomSurface ?? false;
     const tint = opts.tint ?? "none";
     const dashLen = opts.dashLen ?? 5.5;
     const gapLen = opts.gapLen ?? 3.5;
+
+    function buildWaveD(x0, x1, yMid, amp = 2.0) {
+      const span = Math.max(4, x1 - x0);
+      const halfWaves = Math.max(4, Math.min(10, Math.round(span / 8)));
+      const seg = span / halfWaves;
+      let d = `M ${fmt(x0)},${fmt(yMid)}`;
+      for (let i = 0; i < halfWaves; i++) {
+        const sx = x0 + i * seg;
+        const ex = sx + seg;
+        const mx = (sx + ex) * 0.5;
+        const dir = i % 2 === 0 ? -1 : 1;
+        d += ` Q ${fmt(mx)},${fmt(yMid + dir * amp)} ${fmt(ex)},${fmt(yMid)}`;
+      }
+      return d;
+    }
 
     const elems = [];
     if (tint && tint !== "none") {
@@ -137,7 +153,11 @@
     if (drawTop) {
       const [xl, xr] = widthAtY(yTop);
       if (xr - xl > 2.0) {
-        elems.push(elLine(xl + 0.6, yTop, xr - 0.6, yTop, theme.strokeColor, theme.strokeThin));
+        if (wavyTop && xr - xl > 12) {
+          elems.push(elPath(buildWaveD(xl + 0.6, xr - 0.6, yTop, opts.waveAmp ?? 1.8), theme.strokeColor, theme.strokeThin, "none"));
+        } else {
+          elems.push(elLine(xl + 0.6, yTop, xr - 0.6, yTop, theme.strokeColor, theme.strokeThin));
+        }
       }
     }
 

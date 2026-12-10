@@ -398,7 +398,8 @@
     if (!svg) return;
     const theme = getTheme("exam-bw");
 
-    const vb = computePadViewBox();
+    // Freeze viewBox while dragging so atom dragging doesn't shift coordinates under pointer
+    const vb = (mState.drag && mState.viewBox) ? mState.viewBox : computePadViewBox();
     mState.viewBox = vb;
     svg.setAttribute("viewBox", `${fmt(vb.x)} ${fmt(vb.y)} ${fmt(vb.w)} ${fmt(vb.h)}`);
 
@@ -688,16 +689,23 @@
       }
     });
 
+    window.addEventListener("resize", () => {
+      if (mState.open && !mState.drag) renderPad();
+    });
+
     svg.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       const pt = clientToPad(e.clientX, e.clientY);
+      const isTouch = e.pointerType === "touch";
+      const rAtom = isTouch ? 21 : 14;
+      const rBond = isTouch ? 14 : 8;
 
       if (mState.tool === "benzene") { addRingAt(pt, 6, true); return; }
       if (mState.tool === "cyclohexane") { addRingAt(pt, 6, false); return; }
       if (mState.tool === "cyclopentane") { addRingAt(pt, 5, false); return; }
 
       if (mState.tool === "move") {
-        const hitAtom = findAtomNear(pt, 16);
+        const hitAtom = findAtomNear(pt, isTouch ? 23 : 16);
         if (hitAtom) {
           mState.drag = { mode: "move", atomId: hitAtom.id };
           svg.setPointerCapture(e.pointerId);
@@ -706,7 +714,7 @@
       }
 
       if (mState.tool === "erase") {
-        const hitAtom = findAtomNear(pt, 14);
+        const hitAtom = findAtomNear(pt, isTouch ? 20 : 14);
         if (hitAtom) {
           mState.atoms = mState.atoms.filter((a) => a.id !== hitAtom.id);
           mState.bonds = mState.bonds.filter((b) => b.from !== hitAtom.id && b.to !== hitAtom.id);
@@ -715,7 +723,7 @@
           pushMolHistory();
           return;
         }
-        const hitBond = findBondNear(pt, 10);
+        const hitBond = findBondNear(pt, rBond);
         if (hitBond) {
           mState.bonds = mState.bonds.filter((b) => b !== hitBond);
           const connected = new Set();
@@ -730,7 +738,7 @@
       }
 
       if (mState.tool === "label") {
-        const hitAtom = findAtomNear(pt, 16);
+        const hitAtom = findAtomNear(pt, isTouch ? 22 : 16);
         const grp = mState.activeGroup || "C";
         const clean = stripSubMarkers(grp);
         if (hitAtom) {
@@ -766,9 +774,9 @@
       }
 
       const order = mState.tool === "bond2" ? 2 : mState.tool === "bond3" ? 3 : 1;
-      const hitAtom = findAtomNear(pt, 14);
+      const hitAtom = findAtomNear(pt, rAtom);
       if (!hitAtom) {
-        const hitBond = findBondNear(pt, 8);
+        const hitBond = findBondNear(pt, rBond);
         if (hitBond) {
           let nextOrder = hitBond.order === order ? (order % 3) + 1 : order;
           const byId = Object.fromEntries(mState.atoms.map((a) => [a.id, a]));
@@ -838,7 +846,7 @@
         return;
       }
 
-      const nearEnd = findAtomNear(pt, 13);
+      const nearEnd = findAtomNear(pt, e.pointerType === "touch" ? 20 : 13);
       if (nearEnd && nearEnd.id !== mState.drag.startAtomId) {
         mState.drag.endPt = [nearEnd.x, nearEnd.y];
         mState.drag.endAtomId = nearEnd.id;

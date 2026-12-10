@@ -280,58 +280,65 @@
     );
   }
 
-  // 6. 恒压滴液漏斗 (规范化：无白块遮挡、支持倾斜插入与水平液面重绘)
+  // 6. 恒压滴液漏斗 (1:1 复刻图2：细高圆柱体 + 双环磨口颈/玻璃塞 + 平顺斜接恒压支管 + 倾斜水平液面)
   function buildConstantPressureFunnel(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
-    const w = Number(p.width ?? 34), bodyH = Number(p.body_height ?? 68);
+    const w = Number(p.width ?? 28), bodyH = Number(p.body_height ?? 74);
     const stemLen = Number(p.stem_length ?? 46);
     const liq = Number(p.liquid_level ?? 0.45);
     const open = Boolean(p.stopcock_open);
     const stopper = p.with_stopper !== false;
     const tilt = Number(p.tilt_deg ?? 0);
     const hw = w / 2;
-    const yBodyBot = -12, yBodyTop = yBodyBot - bodyH;
+    const yBodyBot = -10, yBodyTop = yBodyBot - bodyH;
     const yNeckTop = yBodyTop - 16;
 
-    // Cylindrical body tapering smoothly into stopcock stem (matching 图2/图4)
+    // Tall sleek cylinder chamber tapering into conical bottom & stopcock stem
     const d =
-      `M ${fmt(-7.5)},${fmt(yNeckTop)} L ${fmt(-7.5)},${fmt(yBodyTop + 5)} Q ${fmt(-hw)},${fmt(yBodyTop + 10)} ${fmt(-hw)},${fmt(yBodyTop + 18)} ` +
-      `L ${fmt(-hw)},${fmt(yBodyBot - 15)} Q ${fmt(-hw)},${fmt(yBodyBot - 5)} ${fmt(-3.2)},${fmt(yBodyBot)} L ${fmt(-3.2)},${fmt(stemLen)} ` +
-      `L ${fmt(3.2)},${fmt(stemLen - 5)} L ${fmt(3.2)},${fmt(yBodyBot)} Q ${fmt(hw)},${fmt(yBodyBot - 5)} ${fmt(hw)},${fmt(yBodyBot - 15)} ` +
-      `L ${fmt(hw)},${fmt(yBodyTop + 18)} Q ${fmt(hw)},${fmt(yBodyTop + 10)} ${fmt(7.5)},${fmt(yBodyTop + 5)} L ${fmt(7.5)},${fmt(yNeckTop)}`;
+      `M ${fmt(-7)},${fmt(yNeckTop)} L ${fmt(-7)},${fmt(yBodyTop + 6)} C ${fmt(-hw)},${fmt(yBodyTop + 10)} ${fmt(-hw)},${fmt(yBodyTop + 16)} ${fmt(-hw)},${fmt(yBodyTop + 20)} ` +
+      `L ${fmt(-hw)},${fmt(yBodyBot - 15)} Q ${fmt(-hw)},${fmt(yBodyBot - 6)} ${fmt(-3.1)},${fmt(yBodyBot)} L ${fmt(-3.1)},${fmt(stemLen)} ` +
+      `L ${fmt(3.1)},${fmt(stemLen - 5)} L ${fmt(3.1)},${fmt(yBodyBot)} Q ${fmt(hw)},${fmt(yBodyBot - 6)} ${fmt(hw)},${fmt(yBodyBot - 15)} ` +
+      `L ${fmt(hw)},${fmt(yBodyTop + 20)} C ${fmt(hw)},${fmt(yBodyTop + 16)} ${fmt(hw)},${fmt(yBodyTop + 10)} ${fmt(7)},${fmt(yBodyTop + 6)} L ${fmt(7)},${fmt(yNeckTop)}`;
     L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
 
-    // Pressure-equalizing external bypass side tube (clean non-occluding parallel glass lines)
+    // Smooth curved pressure-equalizing external bypass side tube (angles diagonally into stem below stopcock)
     const bx = hw + 8.5;
-    const topJoinY = yBodyTop + 12;
-    const botJoinY = 16;
+    const topJoinY = yBodyTop + 14;
+    const botVertY = 12;
+    const botJoinY = 24;
     const pipeOuter =
-      `M ${fmt(hw - 0.5)},${fmt(topJoinY - 2.2)} L ${fmt(bx)},${fmt(topJoinY - 2.2)} Q ${fmt(bx + 2.2)},${fmt(topJoinY - 2.2)} ${fmt(bx + 2.2)},${fmt(topJoinY)} ` +
-      `L ${fmt(bx + 2.2)},${fmt(botJoinY)} Q ${fmt(bx + 2.2)},${fmt(botJoinY + 2.2)} ${fmt(bx)},${fmt(botJoinY + 2.2)} L 3.2,${fmt(botJoinY + 2.2)}`;
+      `M ${fmt(hw - 1)},${fmt(topJoinY - 2.2)} Q ${fmt(bx + 2.4)},${fmt(topJoinY - 2.2)} ${fmt(bx + 2.4)},${fmt(topJoinY + 4)} ` +
+      `L ${fmt(bx + 2.4)},${fmt(botVertY)} Q ${fmt(bx + 2.4)},${fmt(botVertY + 6)} 3.1,${fmt(botJoinY + 2.2)}`;
     const pipeInner =
-      `M ${fmt(hw - 0.5)},${fmt(topJoinY + 2.2)} L ${fmt(bx - 2.2)},${fmt(topJoinY + 2.2)} L ${fmt(bx - 2.2)},${fmt(botJoinY - 2.2)} L 3.2,${fmt(botJoinY - 2.2)}`;
+      `M ${fmt(hw)},${fmt(topJoinY + 2.4)} Q ${fmt(bx - 2.2)},${fmt(topJoinY + 2.4)} ${fmt(bx - 2.2)},${fmt(topJoinY + 6)} ` +
+      `L ${fmt(bx - 2.2)},${fmt(botVertY)} Q ${fmt(bx - 2.2)},${fmt(botVertY + 3.5)} 3.1,${fmt(botJoinY - 3.0)}`;
     L.glass_body.push(elPath(pipeOuter, sc, 1.35, "none"));
     L.glass_body.push(elPath(pipeInner, sc, 1.35, "none"));
 
     if (stopper) {
-      L.glass_detail.push(elPolygon([[-7.5, yNeckTop + 4], [7.5, yNeckTop + 4], [6, yNeckTop - 7], [-6, yNeckTop - 7]], sc, sm, theme.stopperFill));
-      L.glass_detail.push(elCircle(0, yNeckTop - 10, 4, sc, sm, theme.stopperFill));
+      // Flared top neck ring + ground-glass black/shaded ribbed collar + rounded stopper knob (matching 图2)
+      L.glass_detail.push(elRect(-8.4, yNeckTop - 1, 16.8, 3.0, sc, 1.1, theme.occlusionFill));
+      L.glass_detail.push(elRect(-7.6, yNeckTop - 7, 15.2, 6.0, sc, 1.1, "#334155"));
+      L.glass_detail.push(elLine(-8.6, yNeckTop - 7, 8.6, yNeckTop - 7, sc, 1.2));
+      L.glass_detail.push(elLine(-6.8, yNeckTop - 4, 6.8, yNeckTop - 4, "#ffffff", 0.9));
+      L.glass_detail.push(elPolygon([[-5.2, yNeckTop - 7], [5.2, yNeckTop - 7], [4.5, yNeckTop - 12], [-4.5, yNeckTop - 12]], sc, 1.2, theme.stopperFill));
+      L.glass_detail.push(elCircle(0, yNeckTop - 15, 3.2, sc, 1.2, theme.stopperFill));
     }
 
     // Stopcock at y=0
-    L.glass_detail.push(elRect(-8.5, -2.8, 17, 5.6, sc, 1.2, theme.occlusionFill, 1.5, 1.5));
+    L.glass_detail.push(elRect(-7.5, -2.8, 15, 5.6, sc, 1.2, theme.occlusionFill, 1.5, 1.5));
     if (open) {
       L.glass_detail.push(elRect(-2.2, -9, 4.4, 18, sc, 1.2, "#ffffff", 1, 1));
     } else {
-      L.glass_detail.push(elLine(-11, 0, -5, 0, sc, 2.4));
-      L.glass_detail.push(elCircle(-11, 0, 2.2, sc, 1.0, "#ffffff"));
+      L.glass_detail.push(elLine(-10.5, 0, -4.5, 0, sc, 2.3));
+      L.glass_detail.push(elCircle(-10.5, 0, 2.3, sc, 1.0, "#ffffff"));
     }
 
     if (liq > 0.04) {
-      const chamberWidth = (yy) => (yy > yBodyBot - 14 ? [-hw * 0.56, hw * 0.56] : [-hw + 1.5, hw - 1.5]);
+      const chamberWidth = (yy) => (yy > yBodyBot - 14 ? [-hw * 0.54, hw * 0.54] : [-hw + 1.5, hw - 1.5]);
       if (Math.abs(tilt) > 0.5 && renderTiltedLiquid) {
-        const y0 = yBodyTop + 14, y1 = yBodyBot - 2;
+        const y0 = yBodyTop + 16, y1 = yBodyBot - 2;
         const leftPts = [], rightPts = [];
         for (let i = 0; i <= 14; i++) {
           const yy = y0 + (y1 - y0) * (i / 14);
@@ -341,7 +348,7 @@
         }
         L.liquid.push(...renderTiltedLiquid(leftPts.concat(rightPts.reverse()), tilt, liq, theme, { fromTop: false, rowStep: 4.8, inset: 2.2, tint: theme.liquidTint1 }));
       } else {
-        const yTop = yBodyBot - 8 - (bodyH - 20) * Math.min(0.92, liq);
+        const yTop = yBodyBot - 8 - (bodyH - 22) * Math.min(0.92, liq);
         L.liquid.push(...renderLiquidRegion(chamberWidth, yTop, yBodyBot - 2, theme, { tint: theme.liquidTint1 }));
       }
     }
@@ -349,8 +356,8 @@
     return finalizePart(
       "constant_pressure_funnel",
       L,
-      { top_center: [0, yNeckTop], stopcock: [0, 0], stem_tip_center: [0, stemLen], bypass_mid: [bx, (topJoinY + botJoinY) * 0.5] },
-      [-hw - 2, yNeckTop - 16, bx + 5, stemLen + 2],
+      { top_center: [0, yNeckTop], stopcock: [0, 0], stem_tip_center: [0, stemLen], bypass_mid: [bx, (topJoinY + botVertY) * 0.5] },
+      [-hw - 3, yNeckTop - 20, bx + 5, stemLen + 2],
       x,
       y,
       tilt
@@ -962,20 +969,81 @@
     );
   }
 
-  // 28. 安全漏斗 (图4 双环水封长颈防喷溅安全漏斗)
+  // 28. 安全漏斗 (1:1 复刻图2：顶部蓟状漏斗杯 + S弯接入左右双球 U 型水封管 + 中央前景垂直长茎)
   function buildSafetyFunnel(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const stemLen = Number(p.stem_length ?? 138);
     const tilt = Number(p.tilt_deg ?? 0);
-    // Cup at y=0..24 + loop trap at y=42..68 + long vertical stem
+
+    // Helper: draw double-walled smooth tube ribbon with white interior occlusion
+    function drawGlassTube(pts, r = 2.2) {
+      const n = pts.length;
+      if (n < 2) return;
+      const up = [], lo = [];
+      for (let i = 0; i < n; i++) {
+        const pPrev = pts[Math.max(0, i - 1)];
+        const pNext = pts[Math.min(n - 1, i + 1)];
+        const dx = pNext[0] - pPrev[0], dy = pNext[1] - pPrev[1];
+        const lv = Math.hypot(dx, dy) || 1;
+        const nx = -dy / lv * r, ny = dx / lv * r;
+        up.push([pts[i][0] + nx, pts[i][1] + ny]);
+        lo.push([pts[i][0] - nx, pts[i][1] - ny]);
+      }
+      const fillD = `M ${fmt(up[0][0])},${fmt(up[0][1])} ` + up.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ") +
+        " " + [...lo].reverse().map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ") + " Z";
+      const e1 = `M ${fmt(up[0][0])},${fmt(up[0][1])} ` + up.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ");
+      const e2 = `M ${fmt(lo[0][0])},${fmt(lo[0][1])} ` + lo.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ");
+      L.glass_body.push(elPath(fillD, "none", 0, theme.occlusionFill || "#ffffff"));
+      L.glass_body.push(elPath(e1, sc, 1.35, "none"), elPath(e2, sc, 1.35, "none"));
+    }
+
+    // 1) Back-layer U-loop path: Bowl bottom (-2, 16) -> S-bend left (-11, 32) -> left arm down to bottom U-bend -> up right arm (-11..+11)
+    const loopPts = [];
+    // S-curve from (0,16) to (-11, 34)
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      const px = -11 * (0.5 - 0.5 * Math.cos(t * Math.PI));
+      const py = 16 + t * 18;
+      loopPts.push([px, py]);
+    }
+    // Left straight drop through left bulb (y=34..58)
+    loopPts.push([-11, 58]);
+    // Bottom semicircular U-bend (center (0, 58), radius 11, angles PI -> 0 counterclockwise bottom)
+    for (let i = 1; i <= 16; i++) {
+      const a = Math.PI * (1 - i / 16);
+      loopPts.push([11 * Math.cos(a), 58 + 11 * Math.sin(a)]);
+    }
+    // Right arm going UP through right bulb (y=58..36) + top arch curving into x=0 (y=36..28)
+    loopPts.push([11, 36]);
+    for (let i = 1; i <= 12; i++) {
+      const a = (i / 12) * Math.PI;
+      loopPts.push([5.5 + 5.5 * Math.cos(a), 36 - 6.5 * Math.sin(a)]);
+    }
+    drawGlassTube(loopPts, 2.2);
+
+    // 2) Two expansion bulbs on left (-11, 47) & right (+11, 47) vertical arms
+    L.glass_body.push(elCircle(-11, 47, 4.7, sc, 1.35, theme.occlusionFill || "#ffffff"));
+    L.glass_body.push(elCircle(11, 47, 4.7, sc, 1.35, theme.occlusionFill || "#ffffff"));
+    // Water seal in lower U-bend (behind foreground stem)
+    L.liquid.push(elPath(`M -10,59 A 10 10 0 0 0 10,59`, sc, 1.15, "none", { dasharray: "3,2" }));
+
+    // 3) Foreground straight center stem from top arch (x=0, y=36) straight down in FRONT of bottom U-bend to y=stemLen
     L.glass_body.push(
-      elPath(`M -18,0 Q -14,18 -3,24 L -3,44 Q -14,44 -14,54 Q -14,64 0,64 Q 14,64 14,54 Q 14,44 3,44 L 3,${fmt(stemLen)} L -3,${fmt(stemLen)} L -3,64`, sc, sm, theme.glassFill)
+      elRect(-2.2, 36, 4.4, stemLen - 36, "none", 0, theme.occlusionFill || "#ffffff"),
+      elLine(-2.2, 36, -2.2, stemLen, sc, 1.35),
+      elLine(2.2, 36, 2.2, stemLen, sc, 1.35),
+      elLine(-2.2, stemLen, 2.2, stemLen, sc, 1.2)
     );
-    L.glass_detail.push(elCircle(0, 54, 6.5, sc, 1.1, "#ffffff"));
-    // Water seal in lower bend
-    L.liquid.push(elPath(`M -11,56 Q 0,64 11,56`, sc, 1.2, "none", { dasharray: "3,2" }));
-    return finalizePart("safety_funnel", L, { top: [0, 0], stem_tip: [0, stemLen] }, [-20, -2, 20, stemLen + 2], x, y, tilt);
+
+    // 4) Top thistle tulip cup (x=0, y=0..17) with double flared rim
+    L.glass_body.push(
+      elPath(`M -11,0 Q -9.5,2.2 -9,5 C -9,12.5 -4.5,15.5 -2.2,17 L 2.2,17 C 4.5,15.5 9,12.5 9,5 Q 9.5,2.2 11,0 Z`, sc, sm, theme.occlusionFill || "#ffffff"),
+      elLine(-11.5, 0, 11.5, 0, sc, sm),
+      elLine(-9.2, 2.4, 9.2, 2.4, sc, 0.85)
+    );
+
+    return finalizePart("safety_funnel", L, { top: [0, 0], stem_tip: [0, stemLen] }, [-18, -2, 18, stemLen + 2], x, y, tilt);
   }
 
   // 29. 干燥器 (图2 / 图4)
@@ -1172,7 +1240,7 @@
       {
         type: "constant_pressure_funnel",
         label: "恒压滴液漏斗",
-        defaults: { width: 34, body_height: 68, stem_length: 46, liquid_level: 0.45, stopcock_open: false, with_stopper: true, tilt_deg: 0 },
+        defaults: { width: 28, body_height: 74, stem_length: 46, liquid_level: 0.45, stopcock_open: false, with_stopper: true, tilt_deg: 0 },
         schema: [
           { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.9, step: 0.05 },
           { key: "stopcock_open", label: "活塞打开", type: "boolean" },

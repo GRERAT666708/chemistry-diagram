@@ -257,56 +257,111 @@
     return finalizePart("retort_stand", L, anchors, bbox, x, y);
   }
 
-  // 2. 酒精灯
+  // 2. 酒精灯 (1:1 复刻教材标准：宽肩弧底玻璃壶 + 瓷套 + 编织弯曲灯芯 + 三层焰心火焰 + 可选右侧灯帽)
   function buildAlcoholLamp(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain, st = theme.strokeThin;
     const scale = Number(p.scale ?? 1.0);
     const lit = p.lit !== false;
+    const withCap = p.with_cap !== false;
     const liq = Number(p.liquid_level ?? 0.55);
-    const w = 64 * scale, hBody = 42 * scale, neckY = -hBody - 8 * scale, hw = w / 2;
+    const hw = 34 * scale, hBody = 38 * scale, neckY = -hBody - 9 * scale;
+    const baseHw = hw * 0.58;
 
+    // 1) Rounded-corner wide-shouldered conical-trapezoid glass lamp body + flared neck mouth
     const bodyD =
-      `M ${fmt(-hw * 0.72)},0 L ${fmt(hw * 0.72)},0 ` +
-      `Q ${fmt(hw * 1.05)},${fmt(-hBody * 0.45)} ${fmt(9 * scale)},${fmt(-hBody)} ` +
-      `L ${fmt(9 * scale)},${fmt(neckY)} L ${fmt(-9 * scale)},${fmt(neckY)} L ${fmt(-9 * scale)},${fmt(-hBody)} ` +
-      `Q ${fmt(-hw * 1.05)},${fmt(-hBody * 0.45)} ${fmt(-hw * 0.72)},0 Z`;
+      `M ${fmt(-baseHw)},0 L ${fmt(baseHw)},0 ` +
+      `Q ${fmt(baseHw + 4 * scale)},0 ${fmt(baseHw + 6.5 * scale)},${fmt(-4.5 * scale)} ` +
+      `C ${fmt(hw * 1.12)},${fmt(-hBody * 0.52)} ${fmt(hw * 0.96)},${fmt(-hBody * 0.78)} ${fmt(9.2 * scale)},${fmt(-hBody)} ` +
+      `L ${fmt(9.2 * scale)},${fmt(neckY + 2 * scale)} Q ${fmt(12.2 * scale)},${fmt(neckY - 0.5 * scale)} ${fmt(12.5 * scale)},${fmt(neckY - 2.5 * scale)} ` +
+      `L ${fmt(-12.5 * scale)},${fmt(neckY - 2.5 * scale)} Q ${fmt(-12.2 * scale)},${fmt(neckY - 0.5 * scale)} ${fmt(-9.2 * scale)},${fmt(neckY + 2 * scale)} ` +
+      `L ${fmt(-9.2 * scale)},${fmt(-hBody)} ` +
+      `C ${fmt(-hw * 0.96)},${fmt(-hBody * 0.78)} ${fmt(-hw * 1.12)},${fmt(-hBody * 0.52)} ${fmt(-baseHw - 6.5 * scale)},${fmt(-4.5 * scale)} ` +
+      `Q ${fmt(-baseHw - 4 * scale)},0 ${fmt(-baseHw)},0 Z`;
     L.glass_body.push(elPath(bodyD, sc, sm, theme.glassFill));
-    L.glass_detail.push(elLine(-hw * 0.72, -3 * scale, hw * 0.72, -3 * scale, sc, st));
+    // Thick recessed glass floor line
+    L.glass_detail.push(elPath(`M ${fmt(-baseHw - 1 * scale)},${fmt(-3 * scale)} L ${fmt(baseHw + 1 * scale)},${fmt(-3 * scale)}`, sc, 0.9, "none"));
 
+    // 2) Liquid inside curved trapezoid body
     const lampW = (yy) => {
-      const t = Math.max(0, Math.min(1, -yy / hBody));
-      const half = hw * 0.72 * (1 - t * 0.55) + hw * 0.25 * Math.sin(t * Math.PI);
-      return [-half + 1.5, half - 1.5];
+      const t = Math.max(0, Math.min(1, (-yy - 3 * scale) / (hBody - 3 * scale)));
+      let half;
+      if (t < 0.62) {
+        half = (baseHw + 3 * scale) + (hw * 0.95 - (baseHw + 3 * scale)) * Math.sin((t / 0.62) * (Math.PI * 0.5));
+      } else {
+        const u = (t - 0.62) / 0.38;
+        half = hw * 0.95 * (1 - u) + 9.2 * scale * u;
+      }
+      return [-half + 1.8, half - 1.8];
     };
-    const yLiq = -hBody * Math.max(0.2, Math.min(0.75, liq));
-    L.liquid.push(...renderLiquidRegion(lampW, yLiq, -4 * scale, theme, { tint: theme.liquidTint1 }));
+    const yLiq = -3 * scale - (hBody - 5 * scale) * Math.max(0.18, Math.min(0.75, liq));
+    L.liquid.push(...renderLiquidRegion(lampW, yLiq, -4 * scale, theme, { tint: theme.liquidTint1, rowStep: 4.8 * scale }));
 
-    const holderY = neckY - 5 * scale;
-    L.glass_detail.push(elRect(-11 * scale, neckY - 2 * scale, 22 * scale, 4.5 * scale, sc, sm, theme.occlusionFill, 1.5));
-    L.glass_detail.push(elRect(-4 * scale, holderY - 4 * scale, 8 * scale, 7 * scale, sc, st, theme.occlusionFill));
-    L.glass_detail.push(elLine(0, neckY + 2, 0, -4 * scale, sc, st, "3,3"));
+    // 3) Thick braided cotton wick curving gently into tapered tail inside floor
+    const holderTopY = neckY - 6 * scale;
+    const holderBotY = neckY + 5 * scale;
+    const wickPathD =
+      `M ${fmt(-1.8 * scale)},${fmt(holderTopY - 3 * scale)} L ${fmt(-1.8 * scale)},${fmt(-8.5 * scale)} ` +
+      `Q ${fmt(-1.8 * scale)},${fmt(-3.2 * scale)} ${fmt(3.8 * scale)},${fmt(-3.2 * scale)} ` +
+      `L ${fmt(12.5 * scale)},${fmt(-3.2 * scale)} Q ${fmt(14.8 * scale)},${fmt(-3.4 * scale)} ${fmt(13.5 * scale)},${fmt(-5.2 * scale)} ` +
+      `Q ${fmt(11.5 * scale)},${fmt(-6.2 * scale)} ${fmt(4.6 * scale)},${fmt(-6.2 * scale)} ` +
+      `Q ${fmt(1.8 * scale)},${fmt(-6.2 * scale)} ${fmt(1.8 * scale)},${fmt(-9 * scale)} ` +
+      `L ${fmt(1.8 * scale)},${fmt(holderTopY - 3 * scale)} Z`;
+    L.glass_detail.push(elPath(wickPathD, sc, 1.0, theme.occlusionFill));
+    for (let wy = holderTopY + 3 * scale; wy < -7 * scale; wy += 4.2 * scale) {
+      L.glass_detail.push(elLine(-1.4 * scale, wy, 1.4 * scale, wy + 2.0 * scale, sc, 0.8));
+    }
 
-    let flameTop = holderY - 4 * scale;
+    // 4) Flared porcelain wick sleeve resting on glass collar
+    const sleeveD =
+      `M ${fmt(-6.4 * scale)},${fmt(holderTopY)} L ${fmt(6.4 * scale)},${fmt(holderTopY)} ` +
+      `Q ${fmt(5.4 * scale)},${fmt(holderTopY + 3 * scale)} ${fmt(4.6 * scale)},${fmt(holderBotY)} ` +
+      `L ${fmt(-4.6 * scale)},${fmt(holderBotY)} Q ${fmt(-5.4 * scale)},${fmt(holderTopY + 3 * scale)} ${fmt(-6.4 * scale)},${fmt(holderTopY)} Z`;
+    L.glass_detail.push(elPath(sleeveD, sc, 1.25, theme.occlusionFill));
+    L.glass_detail.push(elLine(-6.8 * scale, neckY - 2.5 * scale, 6.8 * scale, neckY - 2.5 * scale, sc, 1.1));
+
+    // 5) Three-layer textbook flame (外焰 / 内焰 / 焰心)
+    let flameTop = holderTopY - 4 * scale;
+    const wickTipY = holderTopY - 4.5 * scale;
     if (lit) {
-      const wt = holderY - 8 * scale;
-      L.glass_detail.push(elLine(0, holderY - 4 * scale, 0, wt, sc, sm));
+      const wt = wickTipY;
       const outerF =
-        `M 0,${fmt(wt + 2)} C ${fmt(-9 * scale)},${fmt(wt - 5 * scale)} ${fmt(-5 * scale)},${fmt(wt - 18 * scale)} 0,${fmt(wt - 25 * scale)} ` +
-        `C ${fmt(5 * scale)},${fmt(wt - 18 * scale)} ${fmt(9 * scale)},${fmt(wt - 5 * scale)} 0,${fmt(wt + 2)} Z`;
-      const innerF =
-        `M 0,${fmt(wt + 1)} C ${fmt(-4 * scale)},${fmt(wt - 3 * scale)} ${fmt(-2.5 * scale)},${fmt(wt - 11 * scale)} 0,${fmt(wt - 15 * scale)} ` +
-        `C ${fmt(2.5 * scale)},${fmt(wt - 11 * scale)} ${fmt(4 * scale)},${fmt(wt - 3 * scale)} 0,${fmt(wt + 1)} Z`;
-      L.glass_detail.push(elPath(outerF, sc, st, "none"));
-      L.glass_detail.push(elPath(innerF, sc, 0.9, "none", { dasharray: "2,2" }));
-      flameTop = wt - 25 * scale;
+        `M 0,${fmt(wt + 1.5 * scale)} C ${fmt(-10.5 * scale)},${fmt(wt - 5 * scale)} ${fmt(-6 * scale)},${fmt(wt - 20 * scale)} 0,${fmt(wt - 29 * scale)} ` +
+        `C ${fmt(6 * scale)},${fmt(wt - 20 * scale)} ${fmt(10.5 * scale)},${fmt(wt - 5 * scale)} 0,${fmt(wt + 1.5 * scale)} Z`;
+      const midF =
+        `M 0,${fmt(wt + 0.8 * scale)} C ${fmt(-6.5 * scale)},${fmt(wt - 3.5 * scale)} ${fmt(-3.8 * scale)},${fmt(wt - 13.5 * scale)} 0,${fmt(wt - 19.5 * scale)} ` +
+        `C ${fmt(3.8 * scale)},${fmt(wt - 13.5 * scale)} ${fmt(6.5 * scale)},${fmt(wt - 3.5 * scale)} 0,${fmt(wt + 0.8 * scale)} Z`;
+      const coreF =
+        `M 0,${fmt(wt + 0.2 * scale)} C ${fmt(-3.4 * scale)},${fmt(wt - 2 * scale)} ${fmt(-2 * scale)},${fmt(wt - 7.5 * scale)} 0,${fmt(wt - 11.5 * scale)} ` +
+        `C ${fmt(2 * scale)},${fmt(wt - 7.5 * scale)} ${fmt(3.4 * scale)},${fmt(wt - 2 * scale)} 0,${fmt(wt + 0.2 * scale)} Z`;
+      L.glass_detail.push(elPath(outerF, sc, 1.15, theme.name === "slide-tint" ? "rgba(251,146,60,0.22)" : "rgba(0,0,0,0.08)"));
+      L.glass_detail.push(elPath(midF, sc, 0.9, theme.name === "slide-tint" ? "rgba(250,204,21,0.38)" : "rgba(0,0,0,0.16)", { dasharray: "2.2,1.8" }));
+      L.glass_detail.push(elPath(coreF, sc, 0.9, theme.name === "slide-tint" ? "#3b82f6" : "#4b5563"));
+      flameTop = wt - 29 * scale;
+    }
+
+    // 6) Optional glass cap beside the lamp (图4 右侧立放玻璃灯帽)
+    let xmax = hw + 3 * scale;
+    if (withCap) {
+      const capCx = hw + 13.5 * scale;
+      const capR = 8.0 * scale, capH = 25 * scale;
+      const capD =
+        `M ${fmt(capCx - capR - 2.4 * scale)},0 L ${fmt(capCx + capR + 2.4 * scale)},0 ` +
+        `Q ${fmt(capCx + capR)},${fmt(-2.2 * scale)} ${fmt(capCx + capR)},${fmt(-4.5 * scale)} ` +
+        `L ${fmt(capCx + capR * 0.96)},${fmt(-capH + capR)} ` +
+        `A ${fmt(capR * 0.96)} ${fmt(capR)} 0 0 0 ${fmt(capCx - capR * 0.96)},${fmt(-capH + capR)} ` +
+        `L ${fmt(capCx - capR)},${fmt(-4.5 * scale)} ` +
+        `Q ${fmt(capCx - capR)},${fmt(-2.2 * scale)} ${fmt(capCx - capR - 2.4 * scale)},0 Z`;
+      L.glass_body.push(elPath(capD, sc, sm * 0.88, theme.glassFill));
+      L.glass_detail.push(elPath(`M ${fmt(capCx - capR * 0.65)},${fmt(-capH + capR)} L ${fmt(capCx - capR * 0.65)},${fmt(-5 * scale)}`, sc, 0.7, "none", { opacity: 0.45 }));
+      xmax = capCx + capR + 4 * scale;
     }
 
     return finalizePart(
       "alcohol_lamp",
       L,
-      { base_center: [0, 0], wick_top: [0, holderY - 6 * scale], flame_top: [0, flameTop] },
-      [-hw - 2, flameTop - 2, hw + 2, 2],
+      { base_center: [0, 0], wick_top: [0, wickTipY], flame_top: [0, flameTop] },
+      [-hw - 3 * scale, flameTop - 2, xmax, 2],
       x,
       y
     );
@@ -483,16 +538,18 @@
     );
   }
 
-  // 8/9/10. 圆底烧瓶 / 平底烧瓶 / 蒸馏烧瓶
+  // 8/9/10. 圆底烧瓶 / 平底烧瓶 / 蒸馏烧瓶 (平底烧瓶1:1复刻参考图3：平直颈口+圆润平底过渡+波浪液面+可选瓶塞)
   function buildSphericalFlask(partType, x, y, theme, p = {}, flatBottom = false, sidearm = false) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
-    const bulbR = Number(p.bulb_r ?? 40), neckW = Number(p.neck_w ?? 22);
-    const neckH = Number(p.neck_h ?? (sidearm ? 54 : 42));
+    const bulbR = Number(p.bulb_r ?? 40);
+    const neckW = Number(p.neck_w ?? (flatBottom ? 18 : 22));
+    const neckH = Number(p.neck_h ?? (sidearm ? 54 : (flatBottom ? 44 : 42)));
     const sidearmSide = p.sidearm_side || "right";
     const liq = Number(p.liquid_level ?? 0.35);
     const inverted = Boolean(p.inverted);
     const fountain = Boolean(p.fountain);
+    const withStopper = Boolean(p.with_stopper);
 
     const hn = neckW / 2;
     let cy = -bulbR;
@@ -501,12 +558,18 @@
 
     let bulbD;
     if (flatBottom) {
-      const flatHalf = bulbR * 0.48;
-      const by = -bulbR + Math.sqrt(bulbR * bulbR - flatHalf * flatHalf);
+      // Exact circular sphere smoothly rounded at bottom into clean flat base (图3 平底烧瓶)
+      const cornerHalf = bulbR * 0.44;
+      const flatHalf = cornerHalf - 5.5;
+      const by = -bulbR + Math.sqrt(Math.max(4, bulbR * bulbR - cornerHalf * cornerHalf));
       cy -= by; sy -= by; topY -= by;
+      const arcPtY = cy + Math.sqrt(Math.max(4, bulbR * bulbR - cornerHalf * cornerHalf));
       bulbD =
-        `M ${fmt(-hn)},${fmt(sy)} A ${fmt(bulbR)} ${fmt(bulbR)} 0 1 0 ${fmt(-flatHalf)},0 ` +
-        `L ${fmt(flatHalf)},0 A ${fmt(bulbR)} ${fmt(bulbR)} 0 1 0 ${fmt(hn)},${fmt(sy)}`;
+        `M ${fmt(-hn)},${fmt(sy)} ` +
+        `A ${fmt(bulbR)} ${fmt(bulbR)} 0 0 0 ${fmt(-cornerHalf)},${fmt(arcPtY)} ` +
+        `Q ${fmt(-cornerHalf + 1.5)},0 ${fmt(-flatHalf)},0 L ${fmt(flatHalf)},0 ` +
+        `Q ${fmt(cornerHalf - 1.5)},0 ${fmt(cornerHalf)},${fmt(arcPtY)} ` +
+        `A ${fmt(bulbR)} ${fmt(bulbR)} 0 0 0 ${fmt(hn)},${fmt(sy)}`;
     } else {
       bulbD = `M ${fmt(-hn)},${fmt(sy)} A ${fmt(bulbR)} ${fmt(bulbR)} 0 1 0 ${fmt(hn)},${fmt(sy)}`;
     }
@@ -515,6 +578,17 @@
       `M ${fmt(hn)},${fmt(sy)} L ${fmt(hn)},${fmt(topY + 5)} Q ${fmt(hn)},${fmt(topY + 1.5)} ${fmt(hn + 2.6)},${fmt(topY)}`;
     L.glass_body.push(elPath(bulbD, sc, sm, theme.glassFill));
     L.glass_body.push(elPath(neckD, sc, sm, theme.glassFill));
+    if (flatBottom && !withStopper) {
+      L.glass_detail.push(elLine(-hn - 2.2, topY, hn + 2.2, topY, sc, 1.1));
+      L.glass_detail.push(elLine(-hn + 0.6, topY + 3.5, hn - 0.6, topY + 3.5, sc, 0.75, null));
+    }
+    if (withStopper) {
+      L.glass_detail.push(
+        elPolygon([[-hn + 1, topY + 8], [hn - 1, topY + 8], [hn + 0.5, topY - 4], [-hn - 0.5, topY - 4]], sc, 1.25, theme.stopperFill),
+        elLine(-hn - 0.5, topY - 4, hn + 0.5, topY - 4, sc, 1.2),
+        elLine(-hn + 0.5, topY + 2, hn - 0.5, topY + 2, sc, 0.9)
+      );
+    }
 
     const saY = topY + neckH * 0.45;
     let saTip = [hn, saY];
@@ -536,7 +610,7 @@
         const dx = Math.sqrt(Math.max(0, bulbR * bulbR - dy * dy));
         return [-dx + 1.2, dx - 1.2];
       };
-      L.liquid.push(...renderLiquidRegion(sw, yLiq, -1.8, theme, { tint: theme.liquidTint1 }));
+      L.liquid.push(...renderLiquidRegion(sw, yLiq, -1.8, theme, { tint: theme.liquidTint1, wavyTop: flatBottom }));
     }
     if (fountain) {
       // Fountain spray curves inside flask (drawn in local upright coords before 180 flip -> goes toward dome)
@@ -788,75 +862,132 @@
     );
   }
 
-  // 16. 冷凝管 (规范化：直形 / 球形 / 蛇形均采用平直外夹套 + 对应内芯)
+  // 16. 冷凝管 (1:1 统一教科书规范：磨砂喇叭口 + 圆滑封口平直外夹套 + 弯曲水嘴 + 斜切滴嘴 + 立体双线3D盘管)
   function buildCondenser(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const len = Number(p.length ?? 165), tilt = Number(p.tilt_deg ?? 18), kind = p.kind || "straight";
     const hl = len / 2, jhl = len * 0.34, jr = 12, ir = 3.2;
 
-    // Straight outer cooling water jacket + beveled outlet + flared top inlet
-    const jacketTop =
-      `M ${fmt(-hl)},${fmt(-ir - 1.8)} L ${fmt(-hl + 4)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-ir)} ` +
-      `L ${fmt(-jhl + 5)},${fmt(-jr)} L ${fmt(jhl - 5)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} L ${fmt(hl)},${fmt(-ir)}`;
-    const jacketBot =
-      `M ${fmt(-hl)},${fmt(ir + 1.8)} L ${fmt(-hl + 4)},${fmt(ir)} L ${fmt(-jhl)},${fmt(ir)} ` +
-      `L ${fmt(-jhl + 5)},${fmt(jr)} L ${fmt(jhl - 5)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)} L ${fmt(hl - 4)},${fmt(ir)} L ${fmt(hl)},${fmt(-ir)}`;
-    L.glass_body.push(elPath(jacketTop, sc, sm));
-    L.glass_body.push(elPath(jacketBot, sc, sm));
+    // Upper ground-glass joint orientation: in tilt=-90 (+hl is UP), otherwise -hl is UP/INLET
+    const topIsPosX = tilt < -45;
+    const topSign = topIsPosX ? 1 : -1;
+    const botSign = -topSign;
+
+    // Smooth curved outer water jacket wall on top/bottom edges
+    const jt1 = `M ${fmt(-hl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-ir)} C ${fmt(-jhl + 3)},${fmt(-jr * 0.9)} ${fmt(-jhl + 6)},${fmt(-jr)} ${fmt(-jhl + 11)},${fmt(-jr)} ` +
+      `L ${fmt(jhl - 11)},${fmt(-jr)} C ${fmt(jhl - 6)},${fmt(-jr)} ${fmt(jhl - 3)},${fmt(-jr * 0.9)} ${fmt(jhl)},${fmt(-ir)} L ${fmt(hl)},${fmt(-ir)}`;
+    const jb1 = `M ${fmt(-hl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(ir)} C ${fmt(-jhl + 3)},${fmt(jr * 0.9)} ${fmt(-jhl + 6)},${fmt(jr)} ${fmt(-jhl + 11)},${fmt(jr)} ` +
+      `L ${fmt(jhl - 11)},${fmt(jr)} C ${fmt(jhl - 6)},${fmt(jr)} ${fmt(jhl - 3)},${fmt(jr * 0.9)} ${fmt(jhl)},${fmt(ir)} L ${fmt(hl)},${fmt(ir)}`;
+    L.glass_body.push(elPath(jt1, sc, sm), elPath(jb1, sc, sm));
+
+    // Upper flared ground-glass socket rim (磨砂喇叭口)
+    const tx0 = topSign * hl, txIn = topSign * (hl - 9), txNeck = topSign * (hl - 13);
+    L.glass_body.push(
+      elPath(`M ${fmt(txNeck)},${fmt(-ir)} L ${fmt(txIn)},${fmt(-ir - 1.5)} Q ${fmt(tx0 - topSign * 2)},${fmt(-ir - 2.2)} ${fmt(tx0)},${fmt(-ir - 3.6)}`, sc, sm),
+      elPath(`M ${fmt(txNeck)},${fmt(ir)} L ${fmt(txIn)},${fmt(ir + 1.5)} Q ${fmt(tx0 - topSign * 2)},${fmt(ir + 2.2)} ${fmt(tx0)},${fmt(ir + 3.6)}`, sc, sm),
+      elLine(tx0, -ir - 3.6, tx0, ir + 3.6, sc, 1.25),
+      elLine(txIn, -ir - 1.5, txIn, ir + 1.5, sc, 0.9)
+    );
+
+    // Lower beveled drip tip (斜切管尖)
+    const bx0 = botSign * hl, bxBevel = botSign * (hl - 5);
+    L.glass_body.push(elPath(`M ${fmt(bx0)},${fmt(-ir)} L ${fmt(bxBevel)},${fmt(ir)}`, sc, sm));
 
     if (kind === "coil") {
-      // Tight helical inner coil inside straight outer jacket (图2/图4 蛇形冷凝管)
-      const turns = 9;
-      const startX = -jhl + 9;
-      const span = jhl * 2 - 18;
-      const seg = span / turns;
-      const amp = jr - 4.0;
-      let coilD = `M ${fmt(-hl + 6)},0 L ${fmt(startX)},0 `;
-      for (let i = 0; i < turns; i++) {
-        const cx0 = startX + i * seg, cxm = cx0 + seg * 0.5, cx1 = cx0 + seg;
-        const dir = i % 2 === 0 ? -1 : 1;
-        coilD += `Q ${fmt(cxm)},${fmt(dir * amp * 1.48)} ${fmt(cx1)},0 `;
+      // 3D double-walled helical inner coil (双线立体螺旋盘管，先画后圈再用白色内腔前圈交叉遮挡)
+      const turns = 11;
+      const startX = -jhl + 12;
+      const endX = jhl - 12;
+      const pitch = (endX - startX) / turns;
+      const amp = jr - 4.2;
+      const tubeR = 1.6;
+      const backPass = [];
+      const frontPass = [];
+
+      function buildHelixRibbon(p0, p1, c1, c2) {
+        const steps = 10;
+        const up = [], lo = [];
+        for (let s = 0; s <= steps; s++) {
+          const t = s / steps, u = 1 - t;
+          const px = u * u * u * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p1[0];
+          const py = u * u * u * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p1[1];
+          const dx = 3 * u * u * (c1[0] - p0[0]) + 6 * u * t * (c2[0] - c1[0]) + 3 * t * t * (p1[0] - c2[0]);
+          const dy = 3 * u * u * (c1[1] - p0[1]) + 6 * u * t * (c2[1] - c1[1]) + 3 * t * t * (p1[1] - c2[1]);
+          const lenV = Math.hypot(dx, dy) || 1;
+          const nx = -dy / lenV * tubeR, ny = dx / lenV * tubeR;
+          up.push([px + nx, py + ny]);
+          lo.push([px - nx, py - ny]);
+        }
+        const fillD = `M ${fmt(up[0][0])},${fmt(up[0][1])} ` + up.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ") +
+          " " + lo.reverse().map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ") + " Z";
+        const edgeA = `M ${fmt(up[0][0])},${fmt(up[0][1])} ` + up.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ");
+        const loFwd = [...lo].reverse();
+        const edgeB = `M ${fmt(loFwd[0][0])},${fmt(loFwd[0][1])} ` + loFwd.slice(1).map((q) => `L ${fmt(q[0])},${fmt(q[1])}`).join(" ");
+        return [
+          elPath(fillD, "none", 0, theme.occlusionFill || "#ffffff"),
+          elPath(edgeA, sc, 1.05, "none"),
+          elPath(edgeB, sc, 1.05, "none"),
+        ];
       }
-      coilD += `L ${fmt(hl - 5)},0`;
-      L.glass_detail.push(elPath(coilD, sc, 1.35));
+
+      // Entry and exit helical stems inside jacket using same double-walled ribbon style
+      backPass.push(...buildHelixRibbon([-jhl + 2, 0], [startX, -amp], [-jhl + 6, 0], [startX - 3, -amp]));
+      for (let i = 0; i < turns; i++) {
+        const xA = startX + i * pitch;
+        const xM = xA + pitch * 0.52;
+        const xB = xA + pitch;
+        backPass.push(...buildHelixRibbon([xA, -amp], [xM, amp], [xA + pitch * 0.16, -amp], [xM - pitch * 0.16, amp]));
+        frontPass.push(...buildHelixRibbon([xM, amp], [xB, -amp], [xM + pitch * 0.16, amp], [xB - pitch * 0.16, -amp]));
+      }
+      frontPass.push(...buildHelixRibbon([endX, -amp], [jhl - 2, 0], [endX + 3, -amp], [jhl - 6, 0]));
+      L.glass_detail.push(...backPass, ...frontPass);
     } else if (kind === "spherical") {
       // Chain of 5 connected spherical bulbs INSIDE straight outer jacket (图4 球形冷凝管)
       const n = 5;
-      const startX = -jhl + 7;
-      const seg = (jhl * 2 - 14) / n;
+      const startX = -jhl + 9;
+      const seg = (jhl * 2 - 18) / n;
       const bulbR = 7.4;
-      let dt = `M ${fmt(-hl + 4)},${fmt(-ir)} L ${fmt(startX)},${fmt(-ir)} `;
-      let db = `M ${fmt(-hl + 4)},${fmt(ir)} L ${fmt(startX)},${fmt(ir)} `;
+      let dt = `M ${fmt(-hl + 6)},${fmt(-ir)} L ${fmt(startX)},${fmt(-ir)} `;
+      let db = `M ${fmt(-hl + 6)},${fmt(ir)} L ${fmt(startX)},${fmt(ir)} `;
       for (let i = 0; i < n; i++) {
-        const x0 = startX + i * seg, xm = x0 + seg * 0.5, x1 = x0 + seg;
+        const x0 = startX + i * seg, x1 = x0 + seg;
         dt += `C ${fmt(x0 + seg * 0.16)},${fmt(-bulbR)} ${fmt(x1 - seg * 0.16)},${fmt(-bulbR)} ${fmt(x1)},${fmt(-ir)} `;
         db += `C ${fmt(x0 + seg * 0.16)},${fmt(bulbR)} ${fmt(x1 - seg * 0.16)},${fmt(bulbR)} ${fmt(x1)},${fmt(ir)} `;
       }
-      dt += `L ${fmt(hl - 3)},${fmt(-ir)}`;
-      db += `L ${fmt(hl - 3)},${fmt(ir)}`;
+      dt += `L ${fmt(hl - 6)},${fmt(-ir)}`;
+      db += `L ${fmt(hl - 6)},${fmt(ir)}`;
       L.glass_detail.push(elPath(dt, sc, 1.25));
       L.glass_detail.push(elPath(db, sc, 1.25));
     } else {
       // Straight inner vapor core tube (直形冷凝管)
-      L.glass_detail.push(elLine(-hl + 4, -ir, hl - 2, -ir, sc, 1.25));
-      L.glass_detail.push(elLine(-hl + 4, ir, hl - 4, ir, sc, 1.25));
+      L.glass_detail.push(elLine(-hl + 6, -ir, hl - 6, -ir, sc, 1.25));
+      L.glass_detail.push(elLine(-hl + 6, ir, hl - 6, ir, sc, 1.25));
     }
 
+    // Curved hose-nozzle water ports (弯曲接水嘴，朝向排水端微微弯折带微扩口)
     const swap = Boolean(p.swap_ports);
     const inX = swap ? -jhl + 17 : jhl - 17;
     const outX = swap ? jhl - 17 : -jhl + 17;
-    L.glass_detail.push(elLine(inX - 2.5, jr, inX - 2.5, jr + 14, sc, sm));
-    L.glass_detail.push(elLine(inX + 2.5, jr, inX + 2.5, jr + 14, sc, sm));
-    L.glass_detail.push(elLine(outX - 2.5, -jr, outX - 2.5, -jr - 14, sc, sm));
-    L.glass_detail.push(elLine(outX + 2.5, -jr, outX + 2.5, -jr - 14, sc, sm));
-    L.glass_detail.push(elLine(outX - 2.5, -jr, outX - 2.5, -jr - 14, sc, sm));
-    L.glass_detail.push(elLine(outX + 2.5, -jr, outX + 2.5, -jr - 14, sc, sm));
+    const portBendDir = topIsPosX ? -1 : 1; // curve gently toward lower end / classic Graham elbow
+    function drawCurvedPort(px, sideY, bendDx) {
+      const sy0 = sideY * jr;
+      const syEnd = sideY * (jr + 13);
+      const ex = px + bendDx * 5.5;
+      L.glass_detail.push(
+        elPath(`M ${fmt(px - 2.3)},${fmt(sy0)} Q ${fmt(px - 2.1)},${fmt(sy0 + sideY * 9)} ${fmt(ex - 2.1)},${fmt(syEnd)}`, sc, sm),
+        elPath(`M ${fmt(px + 2.3)},${fmt(sy0)} Q ${fmt(px + 2.1)},${fmt(sy0 + sideY * 9)} ${fmt(ex + 2.1)},${fmt(syEnd)}`, sc, sm),
+        elLine(ex - 2.3, syEnd, ex + 2.3, syEnd, sc, 1.1)
+      );
+      return [ex, syEnd];
+    }
+    const winPt = drawCurvedPort(inX, 1, portBendDir);
+    const woutPt = drawCurvedPort(outX, -1, portBendDir);
 
     return finalizePart(
       "condenser",
       L,
-      { center: [0, 0], inlet: [-hl, 0], outlet: [hl, 0], water_in: [inX, jr + 14], water_out: [outX, -jr - 14] },
+      { center: [0, 0], inlet: [-hl, 0], outlet: [hl, 0], water_in: winPt, water_out: woutPt },
       [-hl - 2, -jr - 16, hl + 2, jr + 16],
       x,
       y,
@@ -1307,9 +1438,10 @@
           ],
         },
         {
-          type: "alcohol_lamp", label: "酒精灯", defaults: { lit: true, liquid_level: 0.55, scale: 1.0 },
+          type: "alcohol_lamp", label: "酒精灯", defaults: { lit: true, with_cap: true, liquid_level: 0.55, scale: 1.0 },
           schema: [
             { key: "lit", label: "点燃火焰", type: "boolean" },
+            { key: "with_cap", label: "显示灯帽", type: "boolean" },
             { key: "liquid_level", label: "酒精液面", type: "range", min: 0.2, max: 0.75, step: 0.05 },
             { key: "scale", label: "缩放比例", type: "range", min: 0.7, max: 1.3, step: 0.05 },
           ],
@@ -1370,10 +1502,11 @@
           ],
         },
         {
-          type: "flat_flask", label: "平底烧瓶", defaults: { bulb_r: 40, neck_h: 42, liquid_level: 0.35 },
+          type: "flat_flask", label: "平底烧瓶", defaults: { bulb_r: 40, neck_w: 18, neck_h: 44, liquid_level: 0.35, with_stopper: false },
           schema: [
             { key: "bulb_r", label: "球部半径", type: "range", min: 26, max: 54, step: 2 },
             { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.68, step: 0.05 },
+            { key: "with_stopper", label: "顶部瓶塞", type: "boolean" },
           ],
         },
         {

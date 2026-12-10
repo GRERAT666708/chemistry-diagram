@@ -25,7 +25,7 @@
 ## 三种使用方式
 
 ### 方式一：单文件离线版（适合直接发微信/QQ 给同事）
-1. 前往 [GitHub Releases 最新版本](https://github.com/GRERAT666708/chemistry-diagram/releases/latest) 下载附件 **`chem-diagram-standalone.html`**（约 412 KB，已将全部样式与脚本内联，零外部依赖）。
+1. 前往 [GitHub Releases 最新版本](https://github.com/GRERAT666708/chemistry-diagram/releases/latest) 下载附件 **`chem-diagram-standalone.html`**（约 436 KB，已将全部样式与脚本内联，零外部依赖）。
 2. **电脑端**：下载后直接双击即可完全离线运行，支持导出矢量 `.svg`、3x 高清 `.png` 与 JSON 工程。
 3. **手机端**：如果在微信内收到文件，请选择「用其他应用 / 系统默认浏览器打开」，生成图片后可长按高清大图保存到相册。
 

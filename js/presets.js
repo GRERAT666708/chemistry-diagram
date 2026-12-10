@@ -133,7 +133,7 @@
       buildSpec() {
         return {
           parts: [
-            { id: "lamp", type: "alcohol_lamp", x: 260, y: 310, params: { lit: true, scale: 0.86 } },
+            { id: "lamp", type: "alcohol_lamp", x: 260, y: 310, params: { lit: true, with_cap: false, scale: 0.86 } },
             { id: "tripod", type: "tripod", x: 260, y: 310, params: { width: 96, height: 92 } },
             { id: "dish", type: "evaporating_dish", align: { anchor: "base_center", to: "tripod.top_center", dy: 0.5 }, params: { width: 78, height: 28, liquid_level: 0.45 } },
             { id: "rod", type: "glass_rod", align: { anchor: "bottom", to: "dish.interior", dx: 4, dy: 6 }, params: { length: 96, tilt_deg: 24 } },
@@ -148,7 +148,7 @@
       buildSpec() {
         return {
           parts: [
-            { id: "lamp", type: "alcohol_lamp", x: 185, y: 340, params: { lit: true, scale: 0.92 } },
+            { id: "lamp", type: "alcohol_lamp", x: 185, y: 340, params: { lit: true, with_cap: false, scale: 0.92 } },
             { id: "gauze", type: "wire_gauze", x: 185, y: 254, params: { width: 76 } },
             { id: "flask", type: "distillation_flask", align: { anchor: "base_center", to: "gauze.top", dy: -1 }, params: { bulb_r: 36, neck_w: 20, neck_h: 56, liquid_level: 0.42 } },
             { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "flask.mouth", dy: 6 }, params: { top_width: 24, bot_width: 18, height: 14 } },
@@ -197,7 +197,7 @@
           parts: [
             { id: "tube", type: "test_tube", x: 260, y: 185, params: { width: 22, height: 118, tilt_deg: 100, solid_bottom: true, liquid_level: 0 } },
             { id: "stand", type: "retort_stand", x: 183, y: 316, params: { base_width: 186, rod_height: 195, rod_side: "left", attachments: [{ type: "clamp", y: -138, reach: 112, jaw_radius: 9 }] } },
-            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "tube.bottom", dx: 18, dy: 140 }, params: { lit: true, scale: 0.88 } },
+            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "tube.bottom", dx: 18, dy: 140 }, params: { lit: true, with_cap: false, scale: 0.88 } },
             { id: "stopper", type: "rubber_stopper", align: { anchor: "bottom", to: "tube.mouth", dx: -6, dy: -1 }, params: { top_width: 24, bot_width: 19, height: 14, tilt_deg: 100 } },
             { id: "trough", type: "water_trough", x: 405, y: 305, params: { width: 124, height: 56, water_level: 0.72 } },
             { id: "bottle", type: "gas_bottle", align: { anchor: "mouth", to: "trough.inside_bottom", dy: -8 }, params: { width: 52, height: 88, inverted: true, with_glass_plate: false, liquid_level: 0.62 } },
@@ -302,7 +302,7 @@
       buildSpec() {
         return {
           parts: [
-            { id: "lamp", type: "alcohol_lamp", x: 260, y: 330, params: { lit: true, scale: 0.85 } },
+            { id: "lamp", type: "alcohol_lamp", x: 260, y: 330, params: { lit: true, with_cap: false, scale: 0.85 } },
             { id: "tripod", type: "tripod", x: 260, y: 330, params: { width: 104, height: 88 } },
             { id: "gauze", type: "wire_gauze", align: { anchor: "bottom", to: "tripod.top_center" }, params: { width: 96 } },
             { id: "bath", type: "water_bath", align: { anchor: "base_center", to: "gauze.top" }, params: { width: 106, height: 88, water_level: 0.68 } },
@@ -449,7 +449,7 @@
       buildSpec() {
         return {
           parts: [
-            { id: "lamp", type: "alcohol_lamp", x: 140, y: 345, params: { lit: true, scale: 0.84 } },
+            { id: "lamp", type: "alcohol_lamp", x: 140, y: 345, params: { lit: true, with_cap: false, scale: 0.84 } },
             { id: "gauze", type: "wire_gauze", x: 140, y: 264, params: { width: 70 } },
             { id: "gen_flask", type: "round_flask", align: { anchor: "base_center", to: "gauze.top", dy: -1 }, params: { bulb_r: 34, neck_h: 34, liquid_level: 0.48 } },
             { id: "stopper_g", type: "rubber_stopper", align: { anchor: "bottom", to: "gen_flask.mouth", dy: 5 }, params: { top_width: 24, bot_width: 19, height: 14 } },
@@ -551,7 +551,7 @@
           parts: [
             { id: "htube", type: "hard_glass_tube", x: 235, y: 212, params: { width: 170, radius: 11, with_boat: true, solid_pile: true } },
             { id: "stand", type: "retort_stand", x: 145, y: 335, params: { base_width: 138, rod_height: 195, rod_side: "left", attachments: [{ type: "clamp", y: -122, reach: 82, jaw_radius: 10 }] } },
-            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "htube.bottom_mid", dy: 88 }, params: { lit: true, scale: 0.85 } },
+            { id: "lamp", type: "alcohol_lamp", align: { anchor: "base_center", to: "htube.bottom_mid", dy: 88 }, params: { lit: true, with_cap: false, scale: 0.85 } },
             { id: "wash", type: "wash_bottle", x: 405, y: 335, params: { width: 66, height: 100, liquid_level: 0.45, flow: "left_to_right" } },
             { id: "balloon", type: "balloon", align: { anchor: "neck", to: "wash.outlet_top", dy: 1 }, params: { balloon_state: "half", tilt_deg: 10 } },
           ],

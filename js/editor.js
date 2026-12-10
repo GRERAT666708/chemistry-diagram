@@ -67,6 +67,8 @@
     drag: null,
     pointers: new Map(),
     pinch: null,
+    pinchJustEnded: false,
+    lastWasMobile: window.innerWidth <= 768,
     history: [],
     redoStack: [],
   };
@@ -81,6 +83,7 @@
   const statusCoordsEl = document.getElementById("status-coords");
   const zoomLabelEl = document.getElementById("zoom-label");
   const modeBannerEl = document.getElementById("mode-banner");
+  const mobileSelBarEl = document.getElementById("mobile-sel-bar");
   const toastEl = document.getElementById("toast");
   const sidebarLeftEl = document.getElementById("sidebar-left");
   const sidebarRightEl = document.getElementById("sidebar-right");
@@ -465,7 +468,8 @@
     out.push(`<g>${hitboxes.join("")}</g>`);
 
     // Selection outlines & handles
-    const hRad = isMobile() ? 7.5 : 5.2;
+    const hRad = (isMobile() ? 9.5 : 5.2) / Math.max(0.45, state.view.zoom);
+    const hTouchRad = (isMobile() ? 18 : 9) / Math.max(0.45, state.view.zoom);
     const overlays = [];
 
     if (state.multiSel.length > 0) {
@@ -495,15 +499,19 @@
           overlays.push(`<circle class="anchor-dot" cx="${fmt(ax)}" cy="${fmt(ay)}" r="2.8" fill="#ffffff" stroke="#1f5eff" stroke-width="1.2"/>`);
           if (sel.type === "retort_stand" && aname.startsWith("attach_")) {
             const idx = Number(aname.split("_")[1]);
+            overlays.push(`<circle data-handle="stand_attach" data-idx="${idx}" cx="${fmt(ax)}" cy="${fmt(ay)}" r="${fmt(hTouchRad)}" fill="transparent"/>`);
             overlays.push(`<circle class="handle-vertex" data-handle="stand_attach" data-idx="${idx}" cx="${fmt(ax)}" cy="${fmt(ay)}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
           }
         }
       } else if (selRef.kind === "tube" && sel) {
         sel.points.forEach(([px, py], idx) => {
+          overlays.push(`<circle data-handle="tube_pt" data-idx="${idx}" cx="${fmt(px)}" cy="${fmt(py)}" r="${fmt(hTouchRad)}" fill="transparent"/>`);
           overlays.push(`<circle class="handle-vertex" data-handle="tube_pt" data-idx="${idx}" cx="${fmt(px)}" cy="${fmt(py)}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
         });
       } else if (selRef.kind === "callout" && sel) {
+        overlays.push(`<circle data-handle="callout_start" cx="${fmt(sel.start[0])}" cy="${fmt(sel.start[1])}" r="${fmt(hTouchRad)}" fill="transparent"/>`);
         overlays.push(`<circle class="handle-vertex" data-handle="callout_start" cx="${fmt(sel.start[0])}" cy="${fmt(sel.start[1])}" r="${fmt(hRad)}" fill="#16a34a" stroke="#ffffff" stroke-width="1.6"/>`);
+        overlays.push(`<circle data-handle="callout_end" cx="${fmt(sel.end[0])}" cy="${fmt(sel.end[1])}" r="${fmt(hTouchRad)}" fill="transparent"/>`);
         overlays.push(`<circle class="handle-vertex" data-handle="callout_end" cx="${fmt(sel.end[0])}" cy="${fmt(sel.end[1])}" r="${fmt(hRad)}" fill="#1f5eff" stroke="#ffffff" stroke-width="1.6"/>`);
       }
     }
@@ -547,6 +555,64 @@
 
     out.push(`<g>${overlays.join("")}</g>`);
     svgEl.innerHTML = out.join("");
+    updateMobileSelBar();
+  }
+
+  function updateMobileSelBar() {
+    if (!mobileSelBarEl) return;
+    if (!isMobile() || state.tool !== "select" || !state.multiSel.length || state.drag || state.pinch) {
+      mobileSelBarEl.classList.add("hidden");
+      return;
+    }
+    mobileSelBarEl.classList.remove("hidden");
+    if (state.multiSel.length > 1) {
+      mobileSelBarEl.innerHTML = `
+        <span class="msb-title">已选 ${state.multiSel.length} 项</span>
+        <button class="msb-btn" id="msb-dup">⧉ 复制</button>
+        <button class="msb-btn danger" id="msb-del">🗑 删除</button>
+        <button class="msb-btn" id="msb-clr">取消</button>
+      `;
+      document.getElementById("msb-dup").onclick = duplicateSelection;
+      document.getElementById("msb-del").onclick = deleteSelection;
+      document.getElementById("msb-clr").onclick = () => { clearSelection(); renderAll(); renderInspector(); };
+      return;
+    }
+
+    const ref = state.multiSel[0];
+    const sel = findItemByRef(ref);
+    if (!sel) { mobileSelBarEl.classList.add("hidden"); return; }
+    const meta = ref.kind === "part" ? (META_BY_TYPE[sel.type] || { label: sel.type, schema: [] }) : null;
+    const title = ref.kind === "part" ? meta.label : ref.kind === "molecule" ? "结构式" : ref.kind === "tube" ? "导气管" : ref.kind === "callout" ? "引线标注" : "序号文字";
+    const hasTilt = ref.kind === "part" && sel.params && ("tilt_deg" in sel.params);
+
+    let extraBtns = "";
+    if (hasTilt) {
+      extraBtns += `<button class="msb-btn" id="msb-rot-l">↺15°</button><button class="msb-btn" id="msb-rot-r">↻15°</button>`;
+    } else if (ref.kind === "molecule") {
+      extraBtns += `<button class="msb-btn" id="msb-edit-mol">⬡编辑</button>`;
+    }
+    mobileSelBarEl.innerHTML = `
+      <span class="msb-title">${esc(title)}</span>
+      <button class="msb-btn primary" id="msb-insp">⚙参数</button>
+      ${extraBtns}
+      <button class="msb-btn" id="msb-dup">复制</button>
+      <button class="msb-btn danger" id="msb-del">删除</button>
+    `;
+    document.getElementById("msb-insp").onclick = () => openMobileSheet("inspector");
+    document.getElementById("msb-dup").onclick = duplicateSelection;
+    document.getElementById("msb-del").onclick = deleteSelection;
+    if (hasTilt) {
+      const rotBy = (delta) => {
+        sel.params.tilt_deg = Math.max(-180, Math.min(180, Number(sel.params.tilt_deg || 0) + delta));
+        renderAll();
+        renderInspector();
+        pushHistory();
+      };
+      document.getElementById("msb-rot-l").onclick = () => rotBy(-15);
+      document.getElementById("msb-rot-r").onclick = () => rotBy(15);
+    } else if (ref.kind === "molecule") {
+      document.getElementById("msb-edit-mol").onclick = () => openMoleculeForEdit(sel);
+    }
   }
 
   // Left Palette & Presets
@@ -568,8 +634,8 @@
       for (const item of matched) {
         const card = document.createElement("div");
         card.className = "palette-card";
-        card.draggable = true;
-        card.title = `拖拽或点击添加「${item.label}」`;
+        card.draggable = !isMobile();
+        card.title = isMobile() ? `点击添加「${item.label}」` : `拖拽或点击添加「${item.label}」`;
 
         const rendered = createApparatus(item.type, 0, 0, theme, item.defaults);
         const [xmin, ymin, xmax, ymax] = rendered.bbox;
@@ -1138,8 +1204,14 @@
       document.getElementById("btn-cancel-mode").onclick = () => setTool("select");
       svgEl.style.cursor = "crosshair";
     } else if (toolName === "tube") {
-      modeBannerEl.innerHTML = `<span>画导气管：点击放置拐点，双击或点完成结束</span><button id="btn-finish-tube">完成</button><button id="btn-cancel-mode">取消</button>`;
+      modeBannerEl.innerHTML = `<span>画导气管(${isMobile() ? "点按" : "点击"}加拐点)</span><button id="btn-undo-tube-pt">退一点</button><button id="btn-finish-tube" class="mb-primary">✓ 完成</button><button id="btn-cancel-mode">取消</button>`;
       modeBannerEl.classList.remove("hidden");
+      document.getElementById("btn-undo-tube-pt").onclick = () => {
+        if (state.drawingTube && state.drawingTube.points.length > 0) {
+          state.drawingTube.points.pop();
+          renderAll();
+        }
+      };
       document.getElementById("btn-finish-tube").onclick = finishTube;
       document.getElementById("btn-cancel-mode").onclick = () => setTool("select");
       svgEl.style.cursor = "crosshair";
@@ -1203,24 +1275,33 @@
       const pts = Array.from(state.pointers.values());
       const dist = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
       const mid = [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5];
+      // Cancel any pending single-finger drag before transitioning to pinch
+      for (const pid of state.pointers.keys()) {
+        try { if (svgEl.hasPointerCapture(pid)) svgEl.releasePointerCapture(pid); } catch (_) {}
+      }
       state.drag = null;
+      state.snapHint = null;
       state.drawingCallout = null;
       state.marqueeBox = null;
-      state.pinch = { startDist: Math.max(10, dist), startZoom: state.view.zoom, lastMid: mid };
+      state.pinchJustEnded = false;
+      state.pinch = { startDist: Math.max(12, dist), startZoom: state.view.zoom, lastMid: mid, rect: viewportEl.getBoundingClientRect() };
+      renderAll();
       return;
     }
+    if (state.pointers.size > 2 || state.pinchJustEnded) return;
 
     const pt = clientToSvg(e.clientX, e.clientY);
 
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
-      state.drag = { kind: "pan", startClient: [e.clientX, e.clientY], startView: { cx: state.view.cx, cy: state.view.cy } };
+      state.drag = { kind: "pan", hasMoved: false, startClient: [e.clientX, e.clientY], startView: { cx: state.view.cx, cy: state.view.cy } };
       svgEl.setPointerCapture(e.pointerId);
       return;
     }
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
     if (state.tool === "tube") {
-      const snap = state.snap ? findNearestAnchor(pt, null, 14) : null;
+      const snapRadius = (e.pointerType === "touch" ? 20 : 14) / Math.max(0.5, state.view.zoom);
+      const snap = state.snap ? findNearestAnchor(pt, null, snapRadius) : null;
       const usePt = snap ? snap.pt : pt;
       if (!state.drawingTube) {
         state.drawingTube = { points: [usePt], hover: usePt };
@@ -1255,7 +1336,7 @@
     }
 
     if (state.tool === "marquee") {
-      state.drag = { kind: "marquee", startPt: pt };
+      state.drag = { kind: "marquee", hasMoved: true, startClient: [e.clientX, e.clientY], startPt: pt };
       state.marqueeBox = [pt[0], pt[1], pt[0], pt[1]];
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
@@ -1263,21 +1344,22 @@
     }
 
     const target = e.target;
+    const isTouch = e.pointerType === "touch";
     const handleType = target.getAttribute("data-handle");
     if (handleType && state.multiSel.length === 1) {
       const sel = getSelectedItem();
       if (handleType === "stand_attach" && sel) {
-        state.drag = { kind: "stand_attach", id: sel.id, idx: Number(target.getAttribute("data-idx")) };
+        state.drag = { kind: "stand_attach", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id: sel.id, idx: Number(target.getAttribute("data-idx")) };
         svgEl.setPointerCapture(e.pointerId);
         return;
       }
       if (handleType === "tube_pt" && sel) {
-        state.drag = { kind: "tube_pt", id: sel.id, idx: Number(target.getAttribute("data-idx")) };
+        state.drag = { kind: "tube_pt", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id: sel.id, idx: Number(target.getAttribute("data-idx")) };
         svgEl.setPointerCapture(e.pointerId);
         return;
       }
       if ((handleType === "callout_start" || handleType === "callout_end") && sel) {
-        state.drag = { kind: handleType, id: sel.id };
+        state.drag = { kind: handleType, hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id: sel.id };
         svgEl.setPointerCapture(e.pointerId);
         return;
       }
@@ -1297,26 +1379,26 @@
       }
 
       if (state.multiSel.length > 1) {
-        state.drag = { kind: "group", startPt: pt, origins: snapshotGroupOrigins() };
+        state.drag = { kind: "group", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], startPt: pt, origins: snapshotGroupOrigins() };
       } else {
         const sel = getSelectedItem();
-        if (kind === "part") state.drag = { kind: "part", id, startPt: pt, origX: sel.x, origY: sel.y };
-        else if (kind === "molecule") state.drag = { kind: "molecule", id, startPt: pt, origX: sel.x, origY: sel.y };
-        else if (kind === "tube") state.drag = { kind: "tube", id, startPt: pt, origPts: sel.points.map((p) => [...p]) };
-        else if (kind === "callout") state.drag = { kind: "callout", id, startPt: pt, origStart: [...sel.start], origEnd: [...sel.end] };
-        else if (kind === "label") state.drag = { kind: "label", id, startPt: pt, origPos: [...sel.pos] };
+        if (kind === "part") state.drag = { kind: "part", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id, startPt: pt, origX: sel.x, origY: sel.y };
+        else if (kind === "molecule") state.drag = { kind: "molecule", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id, startPt: pt, origX: sel.x, origY: sel.y };
+        else if (kind === "tube") state.drag = { kind: "tube", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id, startPt: pt, origPts: sel.points.map((p) => [...p]) };
+        else if (kind === "callout") state.drag = { kind: "callout", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id, startPt: pt, origStart: [...sel.start], origEnd: [...sel.end] };
+        else if (kind === "label") state.drag = { kind: "label", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], id, startPt: pt, origPos: [...sel.pos] };
       }
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
       renderInspector();
     } else if (e.shiftKey) {
-      state.drag = { kind: "marquee", startPt: pt };
+      state.drag = { kind: "marquee", hasMoved: true, startClient: [e.clientX, e.clientY], startPt: pt };
       state.marqueeBox = [pt[0], pt[1], pt[0], pt[1]];
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
     } else {
       clearSelection();
-      state.drag = { kind: "pan", startClient: [e.clientX, e.clientY], startView: { cx: state.view.cx, cy: state.view.cy } };
+      state.drag = { kind: "pan", hasMoved: false, isTouch, startClient: [e.clientX, e.clientY], startView: { cx: state.view.cx, cy: state.view.cy } };
       svgEl.setPointerCapture(e.pointerId);
       renderAll();
       renderInspector();
@@ -1331,19 +1413,29 @@
       const pts = Array.from(state.pointers.values());
       const dist = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
       const mid = [(pts[0][0] + pts[1][0]) * 0.5, (pts[0][1] + pts[1][1]) * 0.5];
-      state.view.zoom = Math.max(0.35, Math.min(3.2, state.pinch.startZoom * (dist / state.pinch.startDist)));
-      state.view.cx -= (mid[0] - state.pinch.lastMid[0]) / state.view.zoom;
-      state.view.cy -= (mid[1] - state.pinch.lastMid[1]) / state.view.zoom;
+      const oldZoom = state.view.zoom;
+      const newZoom = Math.max(0.35, Math.min(3.2, state.pinch.startZoom * (Math.max(12, dist) / state.pinch.startDist)));
+      const rect = state.pinch.rect || viewportEl.getBoundingClientRect();
+      // Zoom & pan anchored accurately at two-finger midpoint
+      const prevOffX = (state.pinch.lastMid[0] - (rect.left + rect.width * 0.5)) / oldZoom;
+      const prevOffY = (state.pinch.lastMid[1] - (rect.top + rect.height * 0.5)) / oldZoom;
+      const worldX = state.view.cx + prevOffX;
+      const worldY = state.view.cy + prevOffY;
+      state.view.zoom = newZoom;
+      state.view.cx = worldX - (mid[0] - (rect.left + rect.width * 0.5)) / newZoom;
+      state.view.cy = worldY - (mid[1] - (rect.top + rect.height * 0.5)) / newZoom;
       state.pinch.lastMid = mid;
       renderAll();
       return;
     }
+    if (state.pinchJustEnded || state.pointers.size > 2) return;
 
     const pt = clientToSvg(e.clientX, e.clientY);
     statusCoordsEl.textContent = `X: ${Math.round(pt[0])}, Y: ${Math.round(pt[1])}`;
 
     if (state.tool === "tube" && state.drawingTube) {
-      const snap = state.snap ? findNearestAnchor(pt, null, 14) : null;
+      const snapRadius = (e.pointerType === "touch" ? 20 : 14) / Math.max(0.5, state.view.zoom);
+      const snap = state.snap ? findNearestAnchor(pt, null, snapRadius) : null;
       state.drawingTube.hover = snap ? snap.pt : pt;
       state.snapHint = snap ? { from: pt, to: snap.pt, text: snap.anchorName } : null;
       renderAll();
@@ -1358,6 +1450,15 @@
 
     if (!state.drag) return;
     const d = state.drag;
+
+    // Anti-jitter threshold so finger taps don't nudge parts
+    if (!d.hasMoved && d.startClient) {
+      const threshold = d.isTouch ? 6 : 2;
+      if (Math.hypot(e.clientX - d.startClient[0], e.clientY - d.startClient[1]) < threshold) {
+        return;
+      }
+      d.hasMoved = true;
+    }
 
     if (d.kind === "pan") {
       const dx = (e.clientX - d.startClient[0]) / state.view.zoom;
@@ -1466,15 +1567,25 @@
   });
 
   function clearPointer(e) {
+    const hadPinch = Boolean(state.pinch);
     state.pointers.delete(e.pointerId);
-    if (state.pointers.size < 2) state.pinch = null;
+    if (state.pointers.size < 2) {
+      state.pinch = null;
+      if (hadPinch && state.pointers.size > 0) state.pinchJustEnded = true;
+    }
+    if (state.pointers.size === 0) state.pinchJustEnded = false;
   }
 
   function boxesIntersect(a, b) {
     return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
   }
 
-  svgEl.addEventListener("pointercancel", clearPointer);
+  svgEl.addEventListener("pointercancel", (e) => {
+    clearPointer(e);
+    state.drag = null;
+    state.snapHint = null;
+    renderAll();
+  });
   svgEl.addEventListener("pointerup", (e) => {
     clearPointer(e);
     if (state.tool === "callout" && state.drawingCallout) {
@@ -1492,6 +1603,7 @@
 
     if (state.drag) {
       const movedKind = state.drag.kind;
+      const didMove = Boolean(state.drag.hasMoved);
       state.drag = null;
       state.snapHint = null;
 
@@ -1512,10 +1624,12 @@
         return;
       }
 
-      if (movedKind !== "pan") {
+      if (movedKind !== "pan" && didMove) {
         renderAll();
         renderInspector();
         pushHistory();
+      } else {
+        renderAll();
       }
     }
   });
@@ -1795,7 +1909,12 @@
   });
 
   window.addEventListener("resize", () => {
-    if (!isMobile()) closeMobileSheets();
+    const nowMobile = isMobile();
+    if (!nowMobile) closeMobileSheets();
+    if (nowMobile !== state.lastWasMobile) {
+      state.lastWasMobile = nowMobile;
+      buildPalette(document.getElementById("apparatus-search").value);
+    }
     renderAll();
   });
 
