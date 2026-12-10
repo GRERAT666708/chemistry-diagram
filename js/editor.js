@@ -592,10 +592,11 @@
 
         card.addEventListener("dragstart", (e) => {
           e.dataTransfer.setData("text/chem-type", item.type);
+          e.dataTransfer.setData("text/chem-params", JSON.stringify(item.defaults || {}));
           e.dataTransfer.effectAllowed = "copy";
         });
         card.addEventListener("click", () => {
-          addPartAt(item.type, state.view.cx + (Math.random() - 0.5) * 24, state.view.cy + (Math.random() - 0.5) * 24);
+          addPartAt(item.type, state.view.cx + (Math.random() - 0.5) * 24, state.view.cy + (Math.random() - 0.5) * 24, item.defaults);
           if (isMobile()) closeMobileSheets();
         });
         grid.appendChild(card);
@@ -638,9 +639,12 @@
     showToast(`已载入：${pr.name}`);
   }
 
-  function addPartAt(type, x, y) {
+  function addPartAt(type, x, y, presetParams = null) {
     const meta = META_BY_TYPE[type];
-    const params = JSON.parse(JSON.stringify((meta && meta.defaults) || {}));
+    const params = Object.assign(
+      JSON.parse(JSON.stringify((meta && meta.defaults) || {})),
+      presetParams ? JSON.parse(JSON.stringify(presetParams)) : {}
+    );
     const part = { id: nextId(type), type, x, y, params, rendered: null };
     state.parts.push(part);
     setSingleSelection("part", part.id);
@@ -1545,9 +1549,12 @@
     e.preventDefault();
     viewportEl.classList.remove("drag-over");
     const type = e.dataTransfer.getData("text/chem-type");
+    const rawParams = e.dataTransfer.getData("text/chem-params");
+    let presetParams = null;
+    try { if (rawParams) presetParams = JSON.parse(rawParams); } catch (_) {}
     if (type) {
       const pt = clientToSvg(e.clientX, e.clientY);
-      addPartAt(type, pt[0], pt[1]);
+      addPartAt(type, pt[0], pt[1], presetParams);
     }
   });
 

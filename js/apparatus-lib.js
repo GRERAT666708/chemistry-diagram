@@ -30,6 +30,113 @@
     return [x + px, y + py];
   }
 
+  // Render strictly horizontal liquid surface & dashes inside any tilted closed interior polygon
+  function renderTiltedLiquid(polyPts, tiltDeg, levelVal, theme, opts = {}) {
+    if (!polyPts || polyPts.length < 3) return [];
+    const wPoly = polyPts.map((pt) => transformPt(pt[0], pt[1], 0, 0, tiltDeg));
+    const minY = Math.min(...wPoly.map((p) => p[1]));
+    const maxY = Math.max(...wPoly.map((p) => p[1]));
+    if (maxY - minY < 2) return [];
+
+    const cutY = opts.fromTop
+      ? minY + (maxY - minY) * Math.max(0.08, Math.min(0.92, levelVal))
+      : maxY - (maxY - minY) * Math.max(0.04, Math.min(0.92, levelVal));
+    if (maxY - cutY < 2) return [];
+
+    const inv = (pt) => transformPt(pt[0], pt[1], 0, 0, -tiltDeg);
+    const elems = [];
+
+    function scanSpans(y) {
+      const xs = [];
+      for (let i = 0; i < wPoly.length; i++) {
+        const a = wPoly[i];
+        const b = wPoly[(i + 1) % wPoly.length];
+        if ((a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y)) {
+          const t = (y - a[1]) / (b[1] - a[1]);
+          xs.push(a[0] + t * (b[0] - a[0]));
+        }
+      }
+      xs.sort((p, q) => p - q);
+      const spans = [];
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        if (xs[i + 1] - xs[i] > 2) spans.push([xs[i], xs[i + 1]]);
+      }
+      return spans;
+    }
+
+    const tint = opts.tint ?? "none";
+    if (tint && tint !== "none") {
+      // Clip polygon below y >= cutY
+      const clipped = [];
+      for (let i = 0; i < wPoly.length; i++) {
+        const cur = wPoly[i];
+        const nxt = wPoly[(i + 1) % wPoly.length];
+        const curIn = cur[1] >= cutY;
+        const nxtIn = nxt[1] >= cutY;
+        if (curIn && nxtIn) {
+          clipped.push(nxt);
+        } else if (curIn && !nxtIn) {
+          const t = (cutY - cur[1]) / (nxt[1] - cur[1]);
+          clipped.push([cur[0] + t * (nxt[0] - cur[0]), cutY]);
+        } else if (!curIn && nxtIn) {
+          const t = (cutY - cur[1]) / (nxt[1] - cur[1]);
+          clipped.push([cur[0] + t * (nxt[0] - cur[0]), cutY]);
+          clipped.push(nxt);
+        }
+      }
+      if (clipped.length >= 3) {
+        elems.push(elPolygon(clipped.map(inv), "none", 0, tint));
+      }
+    }
+
+    // Horizontal top meniscus
+    for (const [xl, xr] of scanSpans(cutY + 0.4)) {
+      const p1 = inv([xl + 0.6, cutY]);
+      const p2 = inv([xr - 0.6, cutY]);
+      elems.push(elLine(p1[0], p1[1], p2[0], p2[1], theme.strokeColor, theme.strokeThin));
+    }
+
+    // Horizontal dashed rows
+    const rowStep = opts.rowStep ?? 4.8;
+    const inset = opts.inset ?? 2.4;
+    const dashLen = opts.dashLen ?? 5.5;
+    const gapLen = opts.gapLen ?? 3.5;
+    let y = cutY + rowStep * 0.85;
+    let rowIdx = 0;
+    while (y < maxY - 1.5) {
+      for (const [xl, xr] of scanSpans(y)) {
+        const xStart = xl + inset;
+        const xEnd = xr - inset;
+        if (xEnd - xStart < 3.0) continue;
+        if (xEnd - xStart <= dashLen + 1.5) {
+          const p1 = inv([xStart, y]), p2 = inv([xEnd, y]);
+          elems.push(elLine(p1[0], p1[1], p2[0], p2[1], theme.strokeColor, theme.strokeDash));
+        } else {
+          const offset = rowIdx % 2 === 0 ? 0.0 : dashLen * 0.55;
+          let cur = xStart + offset;
+          if (offset > 1.5 && cur - gapLen > xStart + 1.5) {
+            const le = Math.min(cur - gapLen, xEnd);
+            if (le - xStart >= 2.0) {
+              const p1 = inv([xStart, y]), p2 = inv([le, y]);
+              elems.push(elLine(p1[0], p1[1], p2[0], p2[1], theme.strokeColor, theme.strokeDash));
+            }
+          }
+          while (cur < xEnd - 1.5) {
+            const se = Math.min(cur + dashLen, xEnd);
+            if (se - cur >= 2.0) {
+              const p1 = inv([cur, y]), p2 = inv([se, y]);
+              elems.push(elLine(p1[0], p1[1], p2[0], p2[1], theme.strokeColor, theme.strokeDash));
+            }
+            cur += dashLen + gapLen;
+          }
+        }
+      }
+      y += rowStep;
+      rowIdx += 1;
+    }
+    return elems;
+  }
+
   function finalizePart(partType, rawLayers, rawAnchors, rawBbox, x, y, rotateDeg = 0, meta = {}) {
     let tStr = `translate(${fmt(x)},${fmt(y)})`;
     if (Math.abs(rotateDeg) > 1e-6) tStr += ` rotate(${fmt(rotateDeg)})`;
@@ -502,7 +609,7 @@
     return finalizePart("crucible", L, { base_center: [0, 0], top_center: [0, topY] }, [-hw - 5, topY - 2, hw + 5, 2], x, y);
   }
 
-  // 13. 分液漏斗
+  // 13. 分液漏斗 (梨形 / 球形，支持倾斜与水平液面重绘)
   function buildSeparatoryFunnel(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain, st = theme.strokeThin;
@@ -513,17 +620,26 @@
     const twoLayers = p.two_layers !== false;
     const ifaceFrac = Number(p.interface_frac ?? 0.60);
     const stemLen = Number(p.stem_length ?? 56);
+    const tilt = Number(p.tilt_deg ?? 0);
 
-    const neckTop = -62, neckBot = -48, neckHw = 6.5, maxHw = 30, coneBot = 54, stemHw = 3.2;
+    const neckTop = -62, neckBot = shape === "spherical" ? -40 : -48, neckHw = 6.5, maxHw = shape === "spherical" ? 26 : 29, coneBot = 54, stemHw = 3.2;
     const bodyHw = (yy) => {
       if (yy <= neckBot) return neckHw;
       if (shape === "spherical") {
-        const dy = yy + 14, r = 28;
-        return Math.abs(dy) < r ? Math.max(stemHw, Math.sqrt(r * r - dy * dy)) : stemHw;
+        const cy = -14, r = 26;
+        const dy = yy - cy;
+        if (Math.abs(dy) < r) {
+          return Math.max(stemHw, Math.sqrt(r * r - dy * dy));
+        }
+        if (yy > cy + r && yy <= coneBot) {
+          const t = (yy - (cy + r)) / Math.max(1, coneBot - (cy + r));
+          return Math.max(stemHw, 14 * (1 - t) + stemHw * t);
+        }
+        return stemHw;
       }
       if (yy <= -18) return neckHw + (maxHw - neckHw) * Math.sin(((yy - neckBot) / 30) * Math.PI * 0.5);
       if (yy <= 0) return maxHw - 3.5 * Math.pow((yy + 18) / 18, 1.4);
-      if (yy <= coneBot) return 26.5 * (1 - yy / coneBot) + stemHw * (yy / coneBot);
+      if (yy <= coneBot) return 25.5 * (1 - yy / coneBot) + stemHw * (yy / coneBot);
       return stemHw;
     };
 
@@ -533,15 +649,15 @@
     let bodyD =
       `M ${fmt(-neckHw - 2.2)},${fmt(neckTop)} Q ${fmt(-neckHw)},${fmt(neckTop + 1.5)} ${fmt(-neckHw)},${fmt(neckTop + 4)} L ${fmt(-neckHw)},${fmt(neckBot)} `;
     if (shape === "spherical") {
-      bodyD += `C -28,-40 -30,-20 -30,-10 C -30,8 -15,24 ${fmt(-stemHw)},${fmt(coneBot)} `;
+      bodyD += `C -26,-36 -26,-20 -26,-14 C -26,4 -13,15 ${fmt(-stemHw)},${fmt(coneBot)} `;
     } else {
-      bodyD += `C -18,-42 -30,-34 -30,-18 C -30,-8 -27.5,-3 -26.5,0 L ${fmt(-stemHw)},${fmt(coneBot)} `;
+      bodyD += `C -19,-42 -29,-34 -29,-18 C -29,-8 -26.5,-3 -25.5,0 L ${fmt(-stemHw)},${fmt(coneBot)} `;
     }
     bodyD += `L ${fmt(-stemHw)},${fmt(stemEnd - 4)} L ${fmt(stemHw)},${fmt(stemEnd)} L ${fmt(stemHw)},${fmt(coneBot)} `;
     if (shape === "spherical") {
-      bodyD += `C 15,24 30,8 30,-10 C 30,-20 28,-40 ${fmt(neckHw)},${fmt(neckBot)} `;
+      bodyD += `C 13,15 26,4 26,-14 C 26,-20 26,-36 ${fmt(neckHw)},${fmt(neckBot)} `;
     } else {
-      bodyD += `L 26.5,0 C 27.5,-3 30,-8 30,-18 C 30,-34 18,-42 ${fmt(neckHw)},${fmt(neckBot)} `;
+      bodyD += `L 25.5,0 C 26.5,-3 29,-8 29,-18 C 29,-34 19,-42 ${fmt(neckHw)},${fmt(neckBot)} `;
     }
     bodyD += `L ${fmt(neckHw)},${fmt(neckTop + 4)} Q ${fmt(neckHw)},${fmt(neckTop + 1.5)} ${fmt(neckHw + 2.2)},${fmt(neckTop)}`;
     L.glass_body.push(elPath(bodyD, sc, sm, theme.glassFill));
@@ -565,7 +681,19 @@
 
     let yMid = yLiqStart, lowerMidY = (yLiqStart + yLiqEnd) * 0.5;
     if (liq < 0.92) {
-      if (twoLayers) {
+      if (Math.abs(tilt) > 0.5) {
+        // Horizontal liquid surface when tilted
+        const samples = 24;
+        const leftPts = [], rightPts = [];
+        for (let i = 0; i <= samples; i++) {
+          const yy = neckBot + 6 + (yLiqEnd - (neckBot + 6)) * (i / samples);
+          const [xl, xr] = fw(yy);
+          leftPts.push([xl, yy]);
+          rightPts.push([xr, yy]);
+        }
+        const chamberPoly = leftPts.concat(rightPts.reverse());
+        L.liquid.push(...renderTiltedLiquid(chamberPoly, tilt, liq, theme, { fromTop: true, rowStep: 4.8, inset: 2.2, tint: theme.liquidTint1 }));
+      } else if (twoLayers) {
         yMid = neckBot + (coneBot - neckBot) * Math.max(liq + 0.12, Math.min(0.82, ifaceFrac));
         L.liquid.push(...renderLiquidRegion(fw, yLiqStart, yMid, theme, { rowStep: 4.8, inset: 2.4, drawTopSurface: true, drawBottomSurface: true, tint: theme.liquidTint1 }));
         L.liquid.push(...renderLiquidRegion(fw, yMid, yLiqEnd, theme, { rowStep: 4.8, inset: 2.4, drawTopSurface: false, tint: theme.liquidTint2 }));
@@ -600,7 +728,8 @@
       },
       [-maxHw - 2, topY - 2, maxHw + 2, stemEnd + 2],
       x,
-      y
+      y,
+      tilt
     );
   }
 
@@ -609,13 +738,14 @@
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const stemLen = Number(p.stem_length ?? 135), liqStem = p.liquid_in_stem !== false;
+    const tilt = Number(p.tilt_deg ?? 0);
     const cupHw = 21, cupH = 30, stemHw = 2.8, endY = cupH + stemLen;
     const d =
       `M ${fmt(-cupHw)},0 Q ${fmt(-cupHw + 3)},${fmt(cupH * 0.72)} ${fmt(-stemHw)},${fmt(cupH)} L ${fmt(-stemHw)},${fmt(endY)} ` +
       `L ${fmt(stemHw)},${fmt(endY)} L ${fmt(stemHw)},${fmt(cupH)} Q ${fmt(cupHw - 3)},${fmt(cupH * 0.72)} ${fmt(cupHw)},0 Z`;
     L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
     if (liqStem) L.liquid.push(elLine(0, endY - 25, 0, endY - 2, sc, 1, "3,3"));
-    return finalizePart("thistle_funnel", L, { top: [0, 0], stem_mid: [0, cupH + stemLen * 0.35], stem_tip: [0, endY] }, [-cupHw - 2, -2, cupHw + 2, endY + 2], x, y);
+    return finalizePart("thistle_funnel", L, { top: [0, 0], stem_mid: [0, cupH + stemLen * 0.35], stem_tip: [0, endY] }, [-cupHw - 2, -2, cupHw + 2, endY + 2], x, y, tilt);
   }
 
   // 15. 普通漏斗
@@ -658,59 +788,68 @@
     );
   }
 
-  // 16. 冷凝管 (直形 / 球形 / 蛇形)
+  // 16. 冷凝管 (规范化：直形 / 球形 / 蛇形均采用平直外夹套 + 对应内芯)
   function buildCondenser(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const len = Number(p.length ?? 165), tilt = Number(p.tilt_deg ?? 18), kind = p.kind || "straight";
     const hl = len / 2, jhl = len * 0.34, jr = 12, ir = 3.2;
 
+    // Straight outer cooling water jacket + beveled outlet + flared top inlet
+    const jacketTop =
+      `M ${fmt(-hl)},${fmt(-ir - 1.8)} L ${fmt(-hl + 4)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-ir)} ` +
+      `L ${fmt(-jhl + 5)},${fmt(-jr)} L ${fmt(jhl - 5)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} L ${fmt(hl)},${fmt(-ir)}`;
+    const jacketBot =
+      `M ${fmt(-hl)},${fmt(ir + 1.8)} L ${fmt(-hl + 4)},${fmt(ir)} L ${fmt(-jhl)},${fmt(ir)} ` +
+      `L ${fmt(-jhl + 5)},${fmt(jr)} L ${fmt(jhl - 5)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)} L ${fmt(hl - 4)},${fmt(ir)} L ${fmt(hl)},${fmt(-ir)}`;
+    L.glass_body.push(elPath(jacketTop, sc, sm));
+    L.glass_body.push(elPath(jacketBot, sc, sm));
+
     if (kind === "coil") {
-      // Straight outer jacket + helical inner cooling coil (蛇形冷凝管)
-      const jd =
-        `M ${fmt(-hl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} L ${fmt(hl)},${fmt(-ir)} ` +
-        `M ${fmt(-hl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)} L ${fmt(hl)},${fmt(ir)}`;
-      L.glass_body.push(elPath(jd, sc, sm));
-      const turns = 7;
-      const seg = (jhl * 1.85) / turns;
-      const startX = -jhl * 0.92;
+      // Tight helical inner coil inside straight outer jacket (图2/图4 蛇形冷凝管)
+      const turns = 9;
+      const startX = -jhl + 9;
+      const span = jhl * 2 - 18;
+      const seg = span / turns;
+      const amp = jr - 4.0;
       let coilD = `M ${fmt(-hl + 6)},0 L ${fmt(startX)},0 `;
-      const amp = jr - 4;
       for (let i = 0; i < turns; i++) {
         const cx0 = startX + i * seg, cxm = cx0 + seg * 0.5, cx1 = cx0 + seg;
         const dir = i % 2 === 0 ? -1 : 1;
-        coilD += `Q ${fmt(cxm)},${fmt(dir * amp * 1.45)} ${fmt(cx1)},0 `;
+        coilD += `Q ${fmt(cxm)},${fmt(dir * amp * 1.48)} ${fmt(cx1)},0 `;
       }
-      coilD += `L ${fmt(hl - 6)},0`;
-      L.glass_detail.push(elPath(coilD, sc, sm * 0.95));
+      coilD += `L ${fmt(hl - 5)},0`;
+      L.glass_detail.push(elPath(coilD, sc, 1.35));
     } else if (kind === "spherical") {
-      L.glass_body.push(elLine(-hl, -ir, hl, -ir, sc, sm));
-      L.glass_body.push(elLine(-hl, ir, hl, ir, sc, sm));
-      const n = 4, seg = (jhl * 2) / n;
-      let dt = `M ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} `;
-      let db = `M ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} `;
+      // Chain of 5 connected spherical bulbs INSIDE straight outer jacket (图4 球形冷凝管)
+      const n = 5;
+      const startX = -jhl + 7;
+      const seg = (jhl * 2 - 14) / n;
+      const bulbR = 7.4;
+      let dt = `M ${fmt(-hl + 4)},${fmt(-ir)} L ${fmt(startX)},${fmt(-ir)} `;
+      let db = `M ${fmt(-hl + 4)},${fmt(ir)} L ${fmt(startX)},${fmt(ir)} `;
       for (let i = 0; i < n; i++) {
-        const x0 = -jhl + i * seg, xm = x0 + seg * 0.5, x1 = x0 + seg;
-        dt += `Q ${fmt(xm)},${fmt(-jr - 4)} ${fmt(x1)},${fmt(-jr)} `;
-        db += `Q ${fmt(xm)},${fmt(jr + 4)} ${fmt(x1)},${fmt(jr)} `;
+        const x0 = startX + i * seg, xm = x0 + seg * 0.5, x1 = x0 + seg;
+        dt += `C ${fmt(x0 + seg * 0.16)},${fmt(-bulbR)} ${fmt(x1 - seg * 0.16)},${fmt(-bulbR)} ${fmt(x1)},${fmt(-ir)} `;
+        db += `C ${fmt(x0 + seg * 0.16)},${fmt(bulbR)} ${fmt(x1 - seg * 0.16)},${fmt(bulbR)} ${fmt(x1)},${fmt(ir)} `;
       }
-      dt += `L ${fmt(jhl)},${fmt(-ir)}`;
-      db += `L ${fmt(jhl)},${fmt(ir)}`;
-      L.glass_body.push(elPath(dt, sc, sm));
-      L.glass_body.push(elPath(db, sc, sm));
+      dt += `L ${fmt(hl - 3)},${fmt(-ir)}`;
+      db += `L ${fmt(hl - 3)},${fmt(ir)}`;
+      L.glass_detail.push(elPath(dt, sc, 1.25));
+      L.glass_detail.push(elPath(db, sc, 1.25));
     } else {
-      L.glass_body.push(elLine(-hl, -ir, hl, -ir, sc, sm));
-      L.glass_body.push(elLine(-hl, ir, hl, ir, sc, sm));
-      const jd =
-        `M ${fmt(-jhl)},${fmt(-ir)} L ${fmt(-jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-jr)} L ${fmt(jhl)},${fmt(-ir)} ` +
-        `M ${fmt(-jhl)},${fmt(ir)} L ${fmt(-jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(jr)} L ${fmt(jhl)},${fmt(ir)}`;
-      L.glass_body.push(elPath(jd, sc, sm));
+      // Straight inner vapor core tube (直形冷凝管)
+      L.glass_detail.push(elLine(-hl + 4, -ir, hl - 2, -ir, sc, 1.25));
+      L.glass_detail.push(elLine(-hl + 4, ir, hl - 4, ir, sc, 1.25));
     }
+
     const swap = Boolean(p.swap_ports);
-    const inX = swap ? -jhl + 16 : jhl - 16;
-    const outX = swap ? jhl - 16 : -jhl + 16;
+    const inX = swap ? -jhl + 17 : jhl - 17;
+    const outX = swap ? jhl - 17 : -jhl + 17;
     L.glass_detail.push(elLine(inX - 2.5, jr, inX - 2.5, jr + 14, sc, sm));
     L.glass_detail.push(elLine(inX + 2.5, jr, inX + 2.5, jr + 14, sc, sm));
+    L.glass_detail.push(elLine(outX - 2.5, -jr, outX - 2.5, -jr - 14, sc, sm));
+    L.glass_detail.push(elLine(outX + 2.5, -jr, outX + 2.5, -jr - 14, sc, sm));
     L.glass_detail.push(elLine(outX - 2.5, -jr, outX - 2.5, -jr - 14, sc, sm));
     L.glass_detail.push(elLine(outX + 2.5, -jr, outX + 2.5, -jr - 14, sc, sm));
 
@@ -827,22 +966,47 @@
     return finalizePart("drying_tube", L, { center: [0, 0], wide_inlet: [-hl, 0], narrow_outlet: [hl, 0] }, [-hl - 2, -22, hl + 2, 22], x, y, tilt);
   }
 
-  // 21. U形管
+  // 21. U形管 / U形干燥管 (带双侧支管开关)
   function buildUTube(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const width = Number(p.width ?? 64), height = Number(p.height ?? 86), filled = p.filled !== false;
+    const sidearms = Boolean(p.sidearms);
     const rOut = width / 2, rIn = rOut - 13, topY = -height, bendCy = -rOut;
     L.glass_body.push(elPath(`M ${fmt(-rOut)},${fmt(topY)} L ${fmt(-rOut)},${fmt(bendCy)} A ${fmt(rOut)} ${fmt(rOut)} 0 0 0 ${fmt(rOut)},${fmt(bendCy)} L ${fmt(rOut)},${fmt(topY)}`, sc, sm));
     L.glass_body.push(elPath(`M ${fmt(-rIn)},${fmt(topY)} L ${fmt(-rIn)},${fmt(bendCy)} A ${fmt(rIn)} ${fmt(rIn)} 0 0 0 ${fmt(rIn)},${fmt(bendCy)} L ${fmt(rIn)},${fmt(topY)}`, sc, sm));
     L.glass_detail.push(elLine(-rOut - 2, topY, -rIn + 2, topY, sc, sm));
     L.glass_detail.push(elLine(rIn - 2, topY, rOut + 2, topY, sc, sm));
+
+    let xmin = -rOut - 3, xmax = rOut + 3;
+    const armY = topY + 18;
+    if (sidearms) {
+      L.glass_body.push(elLine(-rOut, armY - 2.5, -rOut - 16, armY - 2.5, sc, sm));
+      L.glass_body.push(elLine(-rOut, armY + 2.5, -rOut - 16, armY + 2.5, sc, sm));
+      L.glass_body.push(elLine(rOut, armY - 2.5, rOut + 16, armY - 2.5, sc, sm));
+      L.glass_body.push(elLine(rOut, armY + 2.5, rOut + 16, armY + 2.5, sc, sm));
+      xmin -= 16; xmax += 16;
+    }
+
     if (filled) {
       for (const sx of [-(rOut + rIn) * 0.5, (rOut + rIn) * 0.5]) {
         L.liquid.push(...renderGranules(() => [sx - 4.5, sx + 4.5], topY + 18, bendCy, theme, 1, 4.5));
       }
     }
-    return finalizePart("u_tube", L, { base_center: [0, 0], left_mouth: [-(rOut + rIn) * 0.5, topY], right_mouth: [(rOut + rIn) * 0.5, topY] }, [-rOut - 3, topY - 2, rOut + 3, 2], x, y);
+    return finalizePart(
+      "u_tube",
+      L,
+      {
+        base_center: [0, 0],
+        left_mouth: [-(rOut + rIn) * 0.5, topY],
+        right_mouth: [(rOut + rIn) * 0.5, topY],
+        left_port: [sidearms ? -rOut - 16 : -(rOut + rIn) * 0.5, sidearms ? armY : topY],
+        right_port: [sidearms ? rOut + 16 : (rOut + rIn) * 0.5, sidearms ? armY : topY],
+      },
+      [xmin, topY - 2, xmax, 2],
+      x,
+      y
+    );
   }
 
   // 22. 滴定管
@@ -895,21 +1059,24 @@
     return finalizePart("graduated_cylinder", L, { base_center: [0, 0], top: [0, topY], liquid_surface: [0, yLiq] }, [-hw - 8, topY - 2, hw + 8, 2], x, y);
   }
 
-  // 24. 胶头滴管
+  // 24. 胶头滴管 (规范胶头颈环与玻璃尖嘴)
   function buildDropper(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
     const len = Number(p.length ?? 84), bulbTop = -len, bulbBot = -len + 26;
-    L.connectors.push(elPath(`M -4.2,${fmt(bulbBot)} L -4.8,${fmt(bulbBot - 14)} C -5.2,${fmt(bulbTop)} 5.2,${fmt(bulbTop)} 4.8,${fmt(bulbBot - 14)} L 4.2,${fmt(bulbBot)} Z`, sc, sm, theme.rubberFill));
+    L.connectors.push(elPath(`M -4.2,${fmt(bulbBot)} L -5.2,${fmt(bulbBot - 13)} C -5.8,${fmt(bulbTop)} 5.8,${fmt(bulbTop)} 5.2,${fmt(bulbBot - 13)} L 4.2,${fmt(bulbBot)} Z`, sc, sm, theme.rubberFill));
+    L.glass_detail.push(elLine(-4.8, bulbBot, 4.8, bulbBot, sc, 1.4));
     L.glass_body.push(elPath(`M -3.5,${fmt(bulbBot)} L -3.2,-16 L -0.9,0 L 0.9,0 L 3.2,-16 L 3.5,${fmt(bulbBot)}`, sc, sm));
     return finalizePart("dropper", L, { tip: [0, 0], top: [0, bulbTop] }, [-6, bulbTop - 2, 6, 2], x, y);
   }
 
-  // 25. 温度计
+  // 25. 温度计 (支持倾斜角度与可选塞环)
   function buildThermometer(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor;
     const len = Number(p.length ?? 125), merc = Number(p.mercury_frac ?? 0.45), topY = -len;
+    const tilt = Number(p.tilt_deg ?? 0);
+    const withStopper = Boolean(p.with_stopper);
     L.glass_body.push(elRect(-2.4, topY, 4.8, len - 3, sc, 1.2, theme.occlusionFill, 2.2));
     L.glass_detail.push(elCircle(0, 0, 4.2, sc, 1.3, sc));
     const colTop = topY + (len - 10) * (1 - merc);
@@ -918,7 +1085,11 @@
       const ty = topY + 12 + i * ((len - 28) / 9);
       L.glass_detail.push(elLine(-2.4, ty, 0.5, ty, sc, 0.7));
     }
-    return finalizePart("thermometer", L, { bulb: [0, 0], top: [0, topY] }, [-5, topY - 2, 5, 5], x, y);
+    if (withStopper) {
+      const sy = -len * 0.46;
+      L.connectors.push(elPolygon([[-8, sy - 7], [8, sy - 7], [6, sy + 7], [-6, sy + 7]], sc, 1.2, theme.rubberFill));
+    }
+    return finalizePart("thermometer", L, { bulb: [0, 0], stem_mid: [0, -len * 0.46], top: [0, topY] }, [withStopper ? -9 : -5, topY - 2, withStopper ? 9 : 5, 5], x, y, tilt);
   }
 
   // 26. 玻璃棒
@@ -1230,7 +1401,7 @@
       category: "漏斗与分离",
       items: [
         {
-          type: "separatory_funnel", label: "分液漏斗", defaults: { shape: "pear", with_stopper: true, stopcock_open: false, liquid_level: 0.32, two_layers: true, interface_frac: 0.60, stem_length: 56 },
+          type: "separatory_funnel", label: "梨形分液漏斗", defaults: { shape: "pear", with_stopper: true, stopcock_open: false, liquid_level: 0.32, two_layers: true, interface_frac: 0.60, stem_length: 56, tilt_deg: 0 },
           schema: [
             { key: "shape", label: "器身形状", type: "select", options: [["pear", "梨形"], ["spherical", "球形"]] },
             { key: "with_stopper", label: "顶部玻璃塞", type: "boolean" },
@@ -1239,13 +1410,18 @@
             { key: "two_layers", label: "液体分层", type: "boolean" },
             { key: "interface_frac", label: "分层线位置", type: "range", min: 0.35, max: 0.82, step: 0.03 },
             { key: "stem_length", label: "长颈长度", type: "range", min: 26, max: 84, step: 2 },
+            { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
           ],
         },
         {
-          type: "thistle_funnel", label: "长颈漏斗", defaults: { stem_length: 135, liquid_in_stem: true },
+          type: "separatory_funnel", label: "球形分液漏斗", defaults: { shape: "spherical", with_stopper: true, stopcock_open: false, liquid_level: 0.38, two_layers: false, interface_frac: 0.60, stem_length: 56, tilt_deg: 0 },
+        },
+        {
+          type: "thistle_funnel", label: "长颈漏斗", defaults: { stem_length: 135, liquid_in_stem: true, tilt_deg: 0 },
           schema: [
             { key: "stem_length", label: "颈长", type: "range", min: 70, max: 200, step: 5 },
             { key: "liquid_in_stem", label: "颈内液柱", type: "boolean" },
+            { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
           ],
         },
         {
@@ -1257,12 +1433,19 @@
           ],
         },
         {
-          type: "condenser", label: "冷凝管", defaults: { length: 160, tilt_deg: 18, kind: "straight" },
+          type: "condenser", label: "直形冷凝管", defaults: { length: 160, tilt_deg: 18, kind: "straight", swap_ports: false },
           schema: [
             { key: "kind", label: "管型", type: "select", options: [["straight", "直形"], ["spherical", "球形"], ["coil", "蛇形 (回流)"]] },
             { key: "length", label: "长度", type: "range", min: 110, max: 220, step: 5 },
             { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
+            { key: "swap_ports", label: "对调水口上下", type: "boolean" },
           ],
+        },
+        {
+          type: "condenser", label: "球形冷凝管", defaults: { length: 160, tilt_deg: -90, kind: "spherical", swap_ports: true },
+        },
+        {
+          type: "condenser", label: "蛇形冷凝管", defaults: { length: 160, tilt_deg: -90, kind: "coil", swap_ports: true },
         },
       ],
     },
@@ -1299,9 +1482,10 @@
           ],
         },
         {
-          type: "u_tube", label: "U 形管", defaults: { width: 64, height: 86, filled: true },
+          type: "u_tube", label: "U 形管", defaults: { width: 64, height: 86, filled: true, sidearms: false },
           schema: [
             { key: "filled", label: "填充颗粒", type: "boolean" },
+            { key: "sidearms", label: "双侧支管 (干燥管)", type: "boolean" },
             { key: "height", label: "高度", type: "range", min: 60, max: 120, step: 4 },
           ],
         },
@@ -1331,10 +1515,12 @@
       category: "辅助部件",
       items: [
         {
-          type: "thermometer", label: "温度计", defaults: { length: 125, mercury_frac: 0.45 },
+          type: "thermometer", label: "温度计", defaults: { length: 125, mercury_frac: 0.45, tilt_deg: 0, with_stopper: false },
           schema: [
             { key: "length", label: "长度", type: "range", min: 80, max: 170, step: 5 },
             { key: "mercury_frac", label: "液柱高度", type: "range", min: 0.15, max: 0.85, step: 0.05 },
+            { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
+            { key: "with_stopper", label: "带橡皮塞", type: "boolean" },
           ],
         },
         {
@@ -1404,7 +1590,9 @@
 
   const META_BY_TYPE = {};
   for (const cat of CATALOG) {
-    for (const it of cat.items) META_BY_TYPE[it.type] = it;
+    for (const it of cat.items) {
+      if (!META_BY_TYPE[it.type]) META_BY_TYPE[it.type] = it;
+    }
   }
 
   function createApparatus(type, x = 0, y = 0, theme, params = {}) {
@@ -1423,7 +1611,7 @@
     }
     for (const it of items) {
       cat.items.push(it);
-      META_BY_TYPE[it.type] = it;
+      if (!META_BY_TYPE[it.type]) META_BY_TYPE[it.type] = it;
     }
   }
 
@@ -1434,5 +1622,6 @@
     registerItems,
     emptyLayers,
     finalizePart,
+    renderTiltedLiquid,
   };
 })(window);

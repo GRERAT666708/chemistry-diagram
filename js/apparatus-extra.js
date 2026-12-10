@@ -15,7 +15,7 @@
     formatChemicalText,
   } = global.ChemSVG;
 
-  const { registerItems, emptyLayers, finalizePart } = global.ChemApparatus;
+  const { registerItems, emptyLayers, finalizePart, renderTiltedLiquid } = global.ChemApparatus;
 
   // 1. 泥三角 (架在三脚架上灼烧坩埚)
   function buildClayTriangle(x, y, theme, p = {}) {
@@ -163,7 +163,7 @@
       );
     }
     if (stirBar) {
-      L.glass_detail.push(elRect(-8, -8, 16, 4.5, sc, 1.1, "#ffffff", 2, 2));
+      L.glass_detail.push(elRect(-8, -11, 16, 4.2, sc, 1.1, "#ffffff", 2, 2));
     }
 
     return finalizePart(
@@ -177,7 +177,7 @@
     );
   }
 
-  // 4. 硬质玻璃管 (+ 瓷舟 / 固体堆)
+  // 4. 硬质玻璃管 (+ 瓷舟 / 固体堆 / 可选双端橡皮塞与细导气管)
   function buildHardGlassTube(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
@@ -186,6 +186,7 @@
     const tilt = Number(p.tilt_deg ?? 0);
     const withBoat = p.with_boat !== false;
     const solidPile = p.solid_pile !== false;
+    const withStoppers = p.with_stoppers !== false;
     const hw = width / 2;
 
     L.glass_body.push(elRect(-hw, -radius, width, radius * 2, "none", 0, theme.glassFill));
@@ -206,11 +207,21 @@
       L.liquid.push(...renderGranules(() => [-22, 22], radius - 8, radius - 1.5, theme, 2.0, 4.2));
     }
 
+    let portOffset = 0;
+    if (withStoppers) {
+      const srOut = radius + 1.5, srIn = radius - 1.2;
+      L.connectors.push(elPolygon([[-hw - 8, -srOut], [-hw + 6, -srIn], [-hw + 6, srIn], [-hw - 8, srOut]], sc, 1.25, theme.rubberFill));
+      L.connectors.push(elPolygon([[hw + 8, -srOut], [hw - 6, -srIn], [hw - 6, srIn], [hw + 8, srOut]], sc, 1.25, theme.rubberFill));
+      L.glass_detail.push(elRect(-hw - 24, -2.2, 22, 4.4, sc, 1.2, "#ffffff"));
+      L.glass_detail.push(elRect(hw + 2, -2.2, 22, 4.4, sc, 1.2, "#ffffff"));
+      portOffset = 24;
+    }
+
     return finalizePart(
       "hard_glass_tube",
       L,
-      { center: [0, 0], left_mouth: [-hw, 0], right_mouth: [hw, 0], bottom_mid: [0, radius] },
-      [-hw - 4, -radius - 4, hw + 4, radius + 4],
+      { center: [0, 0], left_mouth: [-hw - portOffset, 0], right_mouth: [hw + portOffset, 0], bottom_mid: [0, radius] },
+      [-hw - portOffset - 4, -radius - 4, hw + portOffset + 4, radius + 4],
       x,
       y,
       tilt
@@ -269,40 +280,43 @@
     );
   }
 
-  // 6. 恒压滴液漏斗 (带平衡气压支管)
+  // 6. 恒压滴液漏斗 (规范化：无白块遮挡、支持倾斜插入与水平液面重绘)
   function buildConstantPressureFunnel(x, y, theme, p = {}) {
     const L = emptyLayers();
     const sc = theme.strokeColor, sm = theme.strokeMain;
-    const w = Number(p.width ?? 36), bodyH = Number(p.body_height ?? 74);
+    const w = Number(p.width ?? 34), bodyH = Number(p.body_height ?? 68);
     const stemLen = Number(p.stem_length ?? 46);
     const liq = Number(p.liquid_level ?? 0.45);
     const open = Boolean(p.stopcock_open);
     const stopper = p.with_stopper !== false;
+    const tilt = Number(p.tilt_deg ?? 0);
     const hw = w / 2;
     const yBodyBot = -12, yBodyTop = yBodyBot - bodyH;
-    const yNeckTop = yBodyTop - 18;
+    const yNeckTop = yBodyTop - 16;
 
-    // Cylindrical body with tapered bottom
+    // Cylindrical body tapering smoothly into stopcock stem (matching 图2/图4)
     const d =
-      `M ${fmt(-8)},${fmt(yNeckTop)} L ${fmt(-8)},${fmt(yBodyTop + 6)} Q ${fmt(-hw)},${fmt(yBodyTop + 12)} ${fmt(-hw)},${fmt(yBodyTop + 20)} ` +
-      `L ${fmt(-hw)},${fmt(yBodyBot - 16)} Q ${fmt(-hw)},${fmt(yBodyBot - 6)} ${fmt(-3.2)},${fmt(yBodyBot)} L ${fmt(-3.2)},${fmt(stemLen)} ` +
-      `L ${fmt(3.2)},${fmt(stemLen - 5)} L ${fmt(3.2)},${fmt(yBodyBot)} Q ${fmt(hw)},${fmt(yBodyBot - 6)} ${fmt(hw)},${fmt(yBodyBot - 16)} ` +
-      `L ${fmt(hw)},${fmt(yBodyTop + 20)} Q ${fmt(hw)},${fmt(yBodyTop + 12)} ${fmt(8)},${fmt(yBodyTop + 6)} L ${fmt(8)},${fmt(yNeckTop)}`;
+      `M ${fmt(-7.5)},${fmt(yNeckTop)} L ${fmt(-7.5)},${fmt(yBodyTop + 5)} Q ${fmt(-hw)},${fmt(yBodyTop + 10)} ${fmt(-hw)},${fmt(yBodyTop + 18)} ` +
+      `L ${fmt(-hw)},${fmt(yBodyBot - 15)} Q ${fmt(-hw)},${fmt(yBodyBot - 5)} ${fmt(-3.2)},${fmt(yBodyBot)} L ${fmt(-3.2)},${fmt(stemLen)} ` +
+      `L ${fmt(3.2)},${fmt(stemLen - 5)} L ${fmt(3.2)},${fmt(yBodyBot)} Q ${fmt(hw)},${fmt(yBodyBot - 5)} ${fmt(hw)},${fmt(yBodyBot - 15)} ` +
+      `L ${fmt(hw)},${fmt(yBodyTop + 18)} Q ${fmt(hw)},${fmt(yBodyTop + 10)} ${fmt(7.5)},${fmt(yBodyTop + 5)} L ${fmt(7.5)},${fmt(yNeckTop)}`;
     L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
 
-    // Pressure-equalizing external bypass side tube (right side)
-    const bx = hw + 10;
-    const topJoinY = yBodyTop + 14;
-    const botJoinY = 18;
-    const pipeD =
-      `M ${fmt(hw - 1)},${fmt(topJoinY - 2.4)} L ${fmt(bx)},${fmt(topJoinY - 2.4)} Q ${fmt(bx + 2.4)},${fmt(topJoinY - 2.4)} ${fmt(bx + 2.4)},${fmt(topJoinY)} ` +
-      `L ${fmt(bx + 2.4)},${fmt(botJoinY)} Q ${fmt(bx + 2.4)},${fmt(botJoinY + 2.4)} ${fmt(bx)},${fmt(botJoinY + 2.4)} L 3.2,${fmt(botJoinY + 2.4)} ` +
-      `M ${fmt(hw)},${fmt(topJoinY + 2.4)} L ${fmt(bx - 2.4)},${fmt(topJoinY + 2.4)} L ${fmt(bx - 2.4)},${fmt(botJoinY - 2.4)} L 3.2,${fmt(botJoinY - 2.4)}`;
-    L.glass_body.push(elPath(pipeD, sc, 1.35, theme.occlusionFill));
+    // Pressure-equalizing external bypass side tube (clean non-occluding parallel glass lines)
+    const bx = hw + 8.5;
+    const topJoinY = yBodyTop + 12;
+    const botJoinY = 16;
+    const pipeOuter =
+      `M ${fmt(hw - 0.5)},${fmt(topJoinY - 2.2)} L ${fmt(bx)},${fmt(topJoinY - 2.2)} Q ${fmt(bx + 2.2)},${fmt(topJoinY - 2.2)} ${fmt(bx + 2.2)},${fmt(topJoinY)} ` +
+      `L ${fmt(bx + 2.2)},${fmt(botJoinY)} Q ${fmt(bx + 2.2)},${fmt(botJoinY + 2.2)} ${fmt(bx)},${fmt(botJoinY + 2.2)} L 3.2,${fmt(botJoinY + 2.2)}`;
+    const pipeInner =
+      `M ${fmt(hw - 0.5)},${fmt(topJoinY + 2.2)} L ${fmt(bx - 2.2)},${fmt(topJoinY + 2.2)} L ${fmt(bx - 2.2)},${fmt(botJoinY - 2.2)} L 3.2,${fmt(botJoinY - 2.2)}`;
+    L.glass_body.push(elPath(pipeOuter, sc, 1.35, "none"));
+    L.glass_body.push(elPath(pipeInner, sc, 1.35, "none"));
 
     if (stopper) {
-      L.glass_detail.push(elPolygon([[-8, yNeckTop + 4], [8, yNeckTop + 4], [6.5, yNeckTop - 7], [-6.5, yNeckTop - 7]], sc, sm, theme.glassFill));
-      L.glass_detail.push(elCircle(0, yNeckTop - 10, 4.2, sc, sm, theme.glassFill));
+      L.glass_detail.push(elPolygon([[-7.5, yNeckTop + 4], [7.5, yNeckTop + 4], [6, yNeckTop - 7], [-6, yNeckTop - 7]], sc, sm, theme.stopperFill));
+      L.glass_detail.push(elCircle(0, yNeckTop - 10, 4, sc, sm, theme.stopperFill));
     }
 
     // Stopcock at y=0
@@ -315,26 +329,31 @@
     }
 
     if (liq > 0.04) {
-      const yTop = yBodyBot - 10 - (bodyH - 22) * Math.min(0.92, liq);
-      L.liquid.push(
-        ...renderLiquidRegion(
-          (yy) => (yy > yBodyBot - 14 ? [-hw * 0.55, hw * 0.55] : [-hw + 1.5, hw - 1.5]),
-          yTop,
-          yBodyBot - 2,
-          theme,
-          { tint: theme.liquidTint1 }
-        )
-      );
+      const chamberWidth = (yy) => (yy > yBodyBot - 14 ? [-hw * 0.56, hw * 0.56] : [-hw + 1.5, hw - 1.5]);
+      if (Math.abs(tilt) > 0.5 && renderTiltedLiquid) {
+        const y0 = yBodyTop + 14, y1 = yBodyBot - 2;
+        const leftPts = [], rightPts = [];
+        for (let i = 0; i <= 14; i++) {
+          const yy = y0 + (y1 - y0) * (i / 14);
+          const [xl, xr] = chamberWidth(yy);
+          leftPts.push([xl, yy]);
+          rightPts.push([xr, yy]);
+        }
+        L.liquid.push(...renderTiltedLiquid(leftPts.concat(rightPts.reverse()), tilt, liq, theme, { fromTop: false, rowStep: 4.8, inset: 2.2, tint: theme.liquidTint1 }));
+      } else {
+        const yTop = yBodyBot - 8 - (bodyH - 20) * Math.min(0.92, liq);
+        L.liquid.push(...renderLiquidRegion(chamberWidth, yTop, yBodyBot - 2, theme, { tint: theme.liquidTint1 }));
+      }
     }
 
     return finalizePart(
       "constant_pressure_funnel",
       L,
       { top_center: [0, yNeckTop], stopcock: [0, 0], stem_tip_center: [0, stemLen], bypass_mid: [bx, (topJoinY + botJoinY) * 0.5] },
-      [-hw - 2, yNeckTop - 16, bx + 6, stemLen + 2],
+      [-hw - 2, yNeckTop - 16, bx + 5, stemLen + 2],
       x,
       y,
-      0
+      tilt
     );
   }
 
@@ -732,6 +751,283 @@
     );
   }
 
+  // 19. 酒精喷灯 (图4 高温强热)
+  function buildBlastBurner(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const lit = p.lit !== false;
+    const scale = Number(p.scale ?? 1.0);
+    // Flat pan base + reservoir dome + vertical air-mixing chimney + burner nozzle
+    L.glass_body.push(elPolygon([[-26 * scale, 0], [26 * scale, 0], [22 * scale, -6 * scale], [-22 * scale, -6 * scale]], sc, sm, theme.standMetalFill));
+    L.glass_body.push(elPath(`M ${fmt(-18 * scale)},${fmt(-6 * scale)} Q ${fmt(-20 * scale)},${fmt(-24 * scale)} 0,${fmt(-26 * scale)} Q ${fmt(20 * scale)},${fmt(-24 * scale)} ${fmt(18 * scale)},${fmt(-6 * scale)} Z`, sc, sm, theme.glassFill));
+    // Vertical preheating chimney
+    L.stand_front.push(elRect(-4.5 * scale, -68 * scale, 9 * scale, 44 * scale, sc, sm, theme.standMetalFill));
+    L.stand_front.push(elRect(-6.5 * scale, -72 * scale, 13 * scale, 6 * scale, sc, sm, theme.occlusionFill, 1, 1));
+    // Handle ring on right
+    L.stand_back.push(elPath(`M ${fmt(18 * scale)},${fmt(-18 * scale)} Q ${fmt(30 * scale)},${fmt(-18 * scale)} ${fmt(28 * scale)},${fmt(-8 * scale)} L ${fmt(18 * scale)},${fmt(-8 * scale)}`, sc, 1.4, "none"));
+    let flameTop = -72 * scale;
+    if (lit) {
+      L.glass_detail.push(elPath(`M 0,${fmt(-72 * scale)} C ${fmt(-11 * scale)},${fmt(-82 * scale)} ${fmt(-7 * scale)},${fmt(-104 * scale)} 0,${fmt(-114 * scale)} C ${fmt(7 * scale)},${fmt(-104 * scale)} ${fmt(11 * scale)},${fmt(-82 * scale)} 0,${fmt(-72 * scale)} Z`, sc, 1.2, "none"));
+      L.glass_detail.push(elPath(`M 0,${fmt(-72 * scale)} C ${fmt(-5 * scale)},${fmt(-79 * scale)} ${fmt(-3 * scale)},${fmt(-92 * scale)} 0,${fmt(-98 * scale)} C ${fmt(3 * scale)},${fmt(-92 * scale)} ${fmt(5 * scale)},${fmt(-79 * scale)} 0,${fmt(-72 * scale)} Z`, sc, 1.0, "none", { dasharray: "2,2" }));
+      flameTop = -115 * scale;
+    }
+    return finalizePart("blast_burner", L, { base_center: [0, 0], flame_top: [0, flameTop] }, [-28 * scale, flameTop - 2, 32 * scale, 2], x, y, 0);
+  }
+
+  // 20. 坩埚钳 (图2)
+  function buildCrucibleTongs(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const tilt = Number(p.tilt_deg ?? -35);
+    L.stand_front.push(elPath(`M -34,12 L 10,-6 Q 22,-12 34,-4`, sc, 2.2, "none"));
+    L.stand_front.push(elPath(`M -28,22 L 10,-6 Q 24,-2 34,-12`, sc, 2.2, "none"));
+    L.glass_detail.push(elCircle(-38, 14, 6.5, sc, sm, "#ffffff"));
+    L.glass_detail.push(elCircle(-32, 24, 6.5, sc, sm, "#ffffff"));
+    L.glass_detail.push(elCircle(10, -6, 2.2, sc, 1.0, sc));
+    return finalizePart("crucible_tongs", L, { center: [0, 0], tip: [34, -8] }, [-46, -20, 38, 32], x, y, tilt);
+  }
+
+  // 21. 药匙 (图2)
+  function buildSpatula(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const tilt = Number(p.tilt_deg ?? -30);
+    L.glass_body.push(elPath(`M -34,-2 L 24,-2 Q 36,-7 44,0 Q 36,7 24,2 L -34,2 Z`, sc, sm, theme.occlusionFill));
+    L.glass_detail.push(elEllipse(33, 0, 7, 3.2, sc, 0.9, "none"));
+    return finalizePart("spatula", L, { center: [0, 0], scoop: [34, 0] }, [-36, -8, 46, 8], x, y, tilt);
+  }
+
+  // 22. 双颈烧瓶 (图1)
+  function buildDoubleNeckFlask(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const br = Number(p.bulb_r ?? 42), liq = Number(p.liquid_level ?? 0.35);
+    const cy = -br, nhw = 9, neckTop = cy - br - 30;
+    const sideAng = -Math.PI * 0.72;
+    const snLen = 26, snhw = 6.5;
+    const ux = Math.cos(sideAng), uy = Math.sin(sideAng), nx = -uy, ny = ux;
+    const rootD = br - 4;
+    const mpt = [ux * (br + snLen), cy + uy * (br + snLen)];
+
+    L.glass_body.push(elCircle(0, cy, br, sc, sm, theme.glassFill));
+    const r1 = [ux * rootD + nx * snhw, cy + uy * rootD + ny * snhw];
+    const r2 = [ux * rootD - nx * snhw, cy + uy * rootD - ny * snhw];
+    const t1 = [mpt[0] + nx * snhw, mpt[1] + ny * snhw];
+    const t2 = [mpt[0] - nx * snhw, mpt[1] - ny * snhw];
+    const rim1 = [mpt[0] + nx * (snhw + 2.2), mpt[1] + ny * (snhw + 2.2)];
+    const rim2 = [mpt[0] - nx * (snhw + 2.2), mpt[1] - ny * (snhw + 2.2)];
+    L.glass_body.push(elPolygon([r1, t1, t2, r2], "none", 0, theme.occlusionFill));
+    L.glass_body.push(elPath(`M ${fmt(r1[0])},${fmt(r1[1])} L ${fmt(t1[0])},${fmt(t1[1])} L ${fmt(rim1[0])},${fmt(rim1[1])} M ${fmt(r2[0])},${fmt(r2[1])} L ${fmt(t2[0])},${fmt(t2[1])} L ${fmt(rim2[0])},${fmt(rim2[1])}`, sc, sm));
+
+    const nRootY = cy - Math.sqrt(Math.max(0, br * br - nhw * nhw));
+    L.glass_body.push(elRect(-nhw, neckTop, nhw * 2, nRootY - neckTop + 4, "none", 0, theme.occlusionFill));
+    L.glass_body.push(
+      elPath(
+        `M ${fmt(-nhw - 2.5)},${fmt(neckTop)} Q ${fmt(-nhw)},${fmt(neckTop + 2)} ${fmt(-nhw)},${fmt(neckTop + 6)} L ${fmt(-nhw)},${fmt(nRootY + 2)} ` +
+        `M ${fmt(nhw + 2.5)},${fmt(neckTop)} Q ${fmt(nhw)},${fmt(neckTop + 2)} ${fmt(nhw)},${fmt(neckTop + 6)} L ${fmt(nhw)},${fmt(nRootY + 2)}`,
+        sc,
+        sm
+      )
+    );
+    if (liq > 0.02) {
+      const yTop = -2 * br * Math.min(0.68, liq);
+      L.liquid.push(...renderLiquidRegion((yy) => { const dx = Math.sqrt(Math.max(0, br * br - (yy - cy) ** 2)); return [-dx + 1.2, dx - 1.2]; }, yTop, -1.5, theme, { tint: theme.liquidTint1 }));
+    }
+    return finalizePart("double_neck_flask", L, { base_center: [0, 0], bulb_center: [0, cy], center_mouth: [0, neckTop], side_mouth: mpt }, [-br - 22, neckTop - 6, br + 4, 2], x, y, 0);
+  }
+
+  // 23. 鸡心烧瓶 (图1 尖底蒸馏烧瓶)
+  function buildPearFlask(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const h = Number(p.height ?? 108), w = Number(p.width ?? 62), liq = Number(p.liquid_level ?? 0.35);
+    const hw = w / 2, nhw = 8.5, topY = -h, neckBot = -h * 0.68;
+    const d =
+      `M ${fmt(-nhw - 2)},${fmt(topY)} L ${fmt(-nhw)},${fmt(topY + 4)} L ${fmt(-nhw)},${fmt(neckBot)} ` +
+      `C ${fmt(-hw)},${fmt(neckBot + 18)} ${fmt(-hw * 0.92)},${fmt(-24)} 0,0 ` +
+      `C ${fmt(hw * 0.92)},${fmt(-24)} ${fmt(hw)},${fmt(neckBot + 18)} ${fmt(nhw)},${fmt(neckBot)} ` +
+      `L ${fmt(nhw)},${fmt(topY + 4)} L ${fmt(nhw + 2)},${fmt(topY)}`;
+    L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
+    if (liq > 0.04) {
+      const yTop = -h * 0.62 * Math.min(0.85, liq);
+      L.liquid.push(
+        ...renderLiquidRegion(
+          (yy) => {
+            const t = Math.max(0, Math.min(1, -yy / (-neckBot)));
+            const half = hw * 0.85 * Math.pow(t, 0.62);
+            return [-half + 1.5, half - 1.5];
+          },
+          yTop,
+          -3,
+          theme,
+          { tint: theme.liquidTint1 }
+        )
+      );
+    }
+    return finalizePart("pear_flask", L, { bottom_tip: [0, 0], mouth: [0, topY], center: [0, -h * 0.4] }, [-hw - 2, topY - 2, hw + 2, 2], x, y, 0);
+  }
+
+  // 24. 试剂瓶 (广口瓶 / 细口瓶 / 胶头滴瓶 - 图4)
+  function buildReagentBottle(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const kind = p.kind || "narrow"; // wide | narrow | dropper
+    const liq = Number(p.liquid_level ?? 0.5);
+    const solid = Boolean(p.solid_bottom);
+    const w = 52, h = 92, hw = w / 2, nhw = kind === "wide" ? 15 : 8.5;
+    const topY = -h, shoulderY = topY + 20, r = 6;
+    const d =
+      `M ${fmt(-nhw - 2.5)},${fmt(topY)} L ${fmt(-nhw)},${fmt(topY + 4)} L ${fmt(-nhw)},${fmt(shoulderY - 6)} ` +
+      `Q ${fmt(-hw)},${fmt(shoulderY)} ${fmt(-hw)},${fmt(shoulderY + 9)} L ${fmt(-hw)},${fmt(-r)} ` +
+      `Q ${fmt(-hw)},0 ${fmt(-hw + r)},0 L ${fmt(hw - r)},0 Q ${fmt(hw)},0 ${fmt(hw)},${fmt(-r)} ` +
+      `L ${fmt(hw)},${fmt(shoulderY + 9)} Q ${fmt(hw)},${fmt(shoulderY)} ${fmt(nhw)},${fmt(shoulderY - 6)} ` +
+      `L ${fmt(nhw)},${fmt(topY + 4)} L ${fmt(nhw + 2.5)},${fmt(topY)}`;
+    L.glass_body.push(elPath(d, sc, sm, theme.glassFill));
+
+    let capTop = topY;
+    if (kind === "dropper") {
+      // Built-in dropper pipette extending into liquid + rubber cap on neck
+      L.connectors.push(elPath(`M -5,${fmt(topY)} L -5,${fmt(topY - 12)} C -5,${fmt(topY - 22)} 5,${fmt(topY - 22)} 5,${fmt(topY - 12)} L 5,${fmt(topY)} Z`, sc, sm, theme.rubberFill));
+      L.glass_detail.push(elPath(`M -3,${fmt(topY + 2)} L -2.6,-26 L -0.8,-14 L 0.8,-14 L 2.6,-26 L 3,${fmt(topY + 2)}`, sc, 1.1));
+      capTop = topY - 22;
+    } else {
+      // Flat/ground glass bottle stopper
+      L.glass_detail.push(elPolygon([[-nhw + 1, topY + 4], [nhw - 1, topY + 4], [nhw + 2, topY - 10], [-nhw - 2, topY - 10]], sc, 1.3, theme.stopperFill));
+      capTop = topY - 11;
+    }
+
+    if (solid) {
+      L.liquid.push(...renderGranules(() => [-hw + 2, hw - 2], -20, -2, theme, 2.5, 4.8));
+    } else if (liq > 0.04) {
+      const yLiq = -h * 0.72 * Math.min(0.9, liq);
+      L.liquid.push(...renderLiquidRegion(() => [-hw + 1.5, hw - 1.5], yLiq, -1.5, theme, { tint: theme.liquidTint1 }));
+    }
+    return finalizePart("reagent_bottle", L, { base_center: [0, 0], mouth: [0, topY], top: [0, capTop] }, [-hw - 2, capTop - 2, hw + 2, 2], x, y, 0);
+  }
+
+  // 25. 表面皿 (图4)
+  function buildWatchGlass(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const width = Number(p.width ?? 76), hw = width / 2;
+    const withSolid = Boolean(p.with_solid);
+    L.glass_body.push(elPath(`M ${fmt(-hw)},-10 Q 0,4 ${fmt(hw)},-10`, sc, sm, theme.glassFill));
+    L.glass_detail.push(elPath(`M ${fmt(-hw)},-10 Q 0,-18 ${fmt(hw)},-10`, sc, 0.9, "none"));
+    if (withSolid) L.liquid.push(...renderGranules(() => [-14, 14], -10, -4, theme, 1.5, 4.0));
+    return finalizePart("watch_glass", L, { base_center: [0, 0], top_center: [0, -10] }, [-hw - 2, -18, hw + 2, 2], x, y, 0);
+  }
+
+  // 26. 研钵与研杵 (图4)
+  function buildMortarPestle(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    // Porcelain bowl + tilting pestle inside
+    L.glass_body.push(elPath(`M -32,-28 L -34,-24 Q -32,0 -14,0 L 14,0 Q 32,0 32,-24 L 30,-28 Z`, sc, sm, theme.standFill));
+    L.glass_detail.push(elEllipse(0, -28, 31, 6, sc, 1.2, "#ffffff"));
+    // Pestle leaning right
+    L.stand_front.push(elPath(`M -4,-18 L 22,-54 Q 27,-57 29,-52 L 4,-14 Q -2,-11 -4,-18 Z`, sc, sm, "#ffffff"));
+    return finalizePart("mortar_pestle", L, { base_center: [0, 0], top_center: [0, -28] }, [-36, -58, 34, 2], x, y, 0);
+  }
+
+  // 27. 索氏提取器 (图3 规范化结构：左侧蒸汽导管 + 中央滤纸套筒 + 右侧虹吸回流管)
+  function buildSoxhletExtractor(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const withThimble = p.with_thimble !== false;
+    // Center extraction chamber (-16..16, y=-42..18), bottom male joint down to y=46, top socket up to y=-68
+    L.glass_body.push(elPath(`M -10,-68 L -10,-46 L -16,-38 L -16,14 Q -16,22 -5,24 L -5,46 L 5,46 L 5,24 Q 16,22 16,14 L 16,-38 L 10,-46 L 10,-68`, sc, sm, theme.glassFill));
+    L.glass_detail.push(elLine(-12, -68, 12, -68, sc, sm));
+    // Porous paper thimble inside chamber (滤纸套筒)
+    if (withThimble) {
+      L.glass_detail.push(elPath(`M -9,-22 L -9,10 Q -9,15 0,15 Q 9,15 9,10 L 9,-22 Z`, sc, 1.15, "#ffffff", { dasharray: "3,2" }));
+      L.liquid.push(...renderGranules(() => [-7, 7], -4, 12, theme, 1.5, 4.2));
+    }
+    // Left vapor bypass riser tube (蒸汽导管)
+    L.glass_body.push(
+      elPath(`M -5,36 L -22,36 Q -26,36 -26,30 L -26,-44 Q -26,-50 -20,-50 L -10,-50`, sc, 1.35, "none"),
+      elPath(`M -5,31 L -19,31 Q -21,31 -21,28 L -21,-42 Q -21,-45 -18,-45 L -10,-45`, sc, 1.35, "none")
+    );
+    // Right thin siphon return tube (虹吸管)
+    L.glass_body.push(
+      elPath(`M 16,12 L 24,12 Q 28,12 28,6 L 28,-22 Q 28,-30 22,-30 Q 17,-30 17,-22 L 17,28 Q 17,34 11,34 L 5,34`, sc, 1.25, "none")
+    );
+    return finalizePart(
+      "soxhlet_extractor",
+      L,
+      { top_mouth: [0, -68], bottom_tip: [0, 46], center: [0, -10], thimble_mid: [0, -6], vapor_tube: [-24, -10], siphon_mid: [28, -8] },
+      [-30, -70, 32, 48],
+      x,
+      y,
+      0
+    );
+  }
+
+  // 28. 安全漏斗 (图4 双环水封长颈防喷溅安全漏斗)
+  function buildSafetyFunnel(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const stemLen = Number(p.stem_length ?? 138);
+    const tilt = Number(p.tilt_deg ?? 0);
+    // Cup at y=0..24 + loop trap at y=42..68 + long vertical stem
+    L.glass_body.push(
+      elPath(`M -18,0 Q -14,18 -3,24 L -3,44 Q -14,44 -14,54 Q -14,64 0,64 Q 14,64 14,54 Q 14,44 3,44 L 3,${fmt(stemLen)} L -3,${fmt(stemLen)} L -3,64`, sc, sm, theme.glassFill)
+    );
+    L.glass_detail.push(elCircle(0, 54, 6.5, sc, 1.1, "#ffffff"));
+    // Water seal in lower bend
+    L.liquid.push(elPath(`M -11,56 Q 0,64 11,56`, sc, 1.2, "none", { dasharray: "3,2" }));
+    return finalizePart("safety_funnel", L, { top: [0, 0], stem_tip: [0, stemLen] }, [-20, -2, 20, stemLen + 2], x, y, tilt);
+  }
+
+  // 29. 干燥器 (图2 / 图4)
+  function buildDesiccator(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const filled = p.filled !== false;
+    // Constricted waist lower jar + porcelain plate + heavy domed lid with round knob
+    const jarD = `M -36,-48 L -40,-42 L -36,-28 Q -38,-8 -22,0 L 22,0 Q 38,-8 36,-28 L 40,-42 L 36,-48 Z`;
+    L.glass_body.push(elPath(jarD, sc, sm, theme.glassFill));
+    // Domed lid with flange
+    L.glass_detail.push(elPath(`M -42,-48 L 42,-48 Q 38,-72 0,-74 Q -38,-72 -42,-48 Z`, sc, sm, theme.occlusionFill));
+    L.glass_detail.push(elCircle(0, -79, 5.5, sc, sm, theme.occlusionFill));
+    // Inner perforated porcelain shelf at y=-28
+    L.glass_detail.push(elLine(-34, -28, 34, -28, sc, 1.8, "6,3"));
+    if (filled) {
+      L.liquid.push(...renderGranules(() => [-26, 26], -22, -2, theme, 2.5, 5.2));
+    }
+    return finalizePart("desiccator", L, { base_center: [0, 0], top: [0, -85] }, [-44, -86, 44, 2], x, y, 0);
+  }
+
+  // 30. 移液管 (图4 大肚移液管 / 刻度吸管)
+  function buildPipette(x, y, theme, p = {}) {
+    const L = emptyLayers();
+    const sc = theme.strokeColor, sm = theme.strokeMain;
+    const kind = p.kind || "bulb"; // bulb | graduated
+    const len = Number(p.length ?? 148);
+    const tilt = Number(p.tilt_deg ?? 0);
+    const topY = -len * 0.5, botY = len * 0.5;
+
+    if (kind === "graduated") {
+      L.glass_body.push(elPath(`M -2.5,${fmt(topY)} L -2.5,${fmt(botY - 18)} L -0.9,${fmt(botY)} L 0.9,${fmt(botY)} L 2.5,${fmt(botY - 18)} L 2.5,${fmt(topY)} Z`, sc, 1.25, theme.glassFill));
+      for (let i = 1; i <= 9; i++) {
+        const gy = topY + 14 + i * ((len - 40) / 10);
+        L.glass_detail.push(elLine(-2.5, gy, i % 5 === 0 ? 1.5 : 0.2, gy, sc, 0.8));
+      }
+    } else {
+      // Volumetric bulb pipette
+      L.glass_body.push(
+        elPath(
+          `M -2.5,${fmt(topY)} L -2.5,-18 Q -7.5,-8 -7.5,0 Q -7.5,8 -2.5,18 L -2.5,${fmt(botY - 16)} ` +
+          `L -0.9,${fmt(botY)} L 0.9,${fmt(botY)} L 2.5,${fmt(botY - 16)} L 2.5,18 Q 7.5,8 7.5,0 Q 7.5,-8 2.5,-18 L 2.5,${fmt(topY)} Z`,
+          sc,
+          1.25,
+          theme.glassFill
+        )
+      );
+      L.glass_detail.push(elLine(-4.2, topY + 22, 4.2, topY + 22, sc, 1.2));
+    }
+    return finalizePart("pipette", L, { top: [0, topY], center: [0, 0], tip: [0, botY] }, [-9, topY - 2, 9, botY + 2], x, y, tilt);
+  }
+
   registerItems(
     "夹持与加热支架",
     [
@@ -740,6 +1036,15 @@
         label: "泥三角",
         defaults: { width: 76 },
         schema: [{ key: "width", label: "边长", type: "range", min: 56, max: 110, step: 4 }],
+      },
+      {
+        type: "blast_burner",
+        label: "酒精喷灯",
+        defaults: { lit: true, scale: 1.0 },
+        schema: [
+          { key: "lit", label: "点燃喷灯火焰", type: "boolean" },
+          { key: "scale", label: "缩放比例", type: "range", min: 0.7, max: 1.4, step: 0.05 },
+        ],
       },
       {
         type: "magnetic_stirrer",
@@ -751,13 +1056,40 @@
           { key: "width", label: "机身宽度", type: "range", min: 80, max: 145, step: 4 },
         ],
       },
+      {
+        type: "crucible_tongs",
+        label: "坩埚钳",
+        defaults: { tilt_deg: -35 },
+        schema: [{ key: "tilt_deg", label: "旋转角度", type: "range", min: -180, max: 180, step: 10 }],
+      },
+      {
+        type: "spatula",
+        label: "药匙",
+        defaults: { tilt_deg: -30 },
+        schema: [{ key: "tilt_deg", label: "旋转角度", type: "range", min: -180, max: 180, step: 10 }],
+      },
     ],
-    { clay_triangle: buildClayTriangle, magnetic_stirrer: buildMagneticStirrer }
+    {
+      clay_triangle: buildClayTriangle,
+      blast_burner: buildBlastBurner,
+      magnetic_stirrer: buildMagneticStirrer,
+      crucible_tongs: buildCrucibleTongs,
+      spatula: buildSpatula,
+    }
   );
 
   registerItems(
     "容器与反应",
     [
+      {
+        type: "double_neck_flask",
+        label: "双颈烧瓶",
+        defaults: { bulb_r: 42, liquid_level: 0.35 },
+        schema: [
+          { key: "bulb_r", label: "球部半径", type: "range", min: 30, max: 54, step: 2 },
+          { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.68, step: 0.05 },
+        ],
+      },
       {
         type: "three_neck_flask",
         label: "三颈烧瓶",
@@ -770,11 +1102,43 @@
         ],
       },
       {
+        type: "pear_flask",
+        label: "鸡心烧瓶",
+        defaults: { width: 62, height: 108, liquid_level: 0.35 },
+        schema: [{ key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.75, step: 0.05 }],
+      },
+      {
+        type: "reagent_bottle",
+        label: "试剂瓶 (广/细/滴瓶)",
+        defaults: { kind: "narrow", liquid_level: 0.5, solid_bottom: false },
+        schema: [
+          { key: "kind", label: "瓶型", type: "select", options: [["narrow", "细口瓶 (液体)"], ["wide", "广口瓶 (固体)"], ["dropper", "滴瓶 (带滴管)"]] },
+          { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.85, step: 0.05 },
+          { key: "solid_bottom", label: "底部固体颗粒", type: "boolean" },
+        ],
+      },
+      {
+        type: "watch_glass",
+        label: "表面皿",
+        defaults: { width: 76, with_solid: false },
+        schema: [
+          { key: "with_solid", label: "盛放固体药品", type: "boolean" },
+          { key: "width", label: "直径", type: "range", min: 52, max: 110, step: 4 },
+        ],
+      },
+      {
+        type: "mortar_pestle",
+        label: "研钵与研杵",
+        defaults: {},
+        schema: [],
+      },
+      {
         type: "hard_glass_tube",
         label: "硬质玻璃管/瓷舟",
-        defaults: { width: 170, radius: 11, tilt_deg: 0, with_boat: true, solid_pile: true },
+        defaults: { width: 170, radius: 11, tilt_deg: 0, with_boat: true, solid_pile: true, with_stoppers: true },
         schema: [
           { key: "width", label: "管长", type: "range", min: 110, max: 240, step: 5 },
+          { key: "with_stoppers", label: "两端塞子与导管", type: "boolean" },
           { key: "with_boat", label: "内置瓷舟", type: "boolean" },
           { key: "solid_pile", label: "固体粉末", type: "boolean" },
           { key: "tilt_deg", label: "倾斜角度", type: "range", min: -45, max: 45, step: 2 },
@@ -790,7 +1154,16 @@
         ],
       },
     ],
-    { three_neck_flask: buildThreeNeckFlask, hard_glass_tube: buildHardGlassTube, suction_flask: buildSuctionFlask }
+    {
+      double_neck_flask: buildDoubleNeckFlask,
+      three_neck_flask: buildThreeNeckFlask,
+      pear_flask: buildPearFlask,
+      reagent_bottle: buildReagentBottle,
+      watch_glass: buildWatchGlass,
+      mortar_pestle: buildMortarPestle,
+      hard_glass_tube: buildHardGlassTube,
+      suction_flask: buildSuctionFlask,
+    }
   );
 
   registerItems(
@@ -799,12 +1172,28 @@
       {
         type: "constant_pressure_funnel",
         label: "恒压滴液漏斗",
-        defaults: { width: 36, body_height: 74, stem_length: 46, liquid_level: 0.45, stopcock_open: false, with_stopper: true },
+        defaults: { width: 34, body_height: 68, stem_length: 46, liquid_level: 0.45, stopcock_open: false, with_stopper: true, tilt_deg: 0 },
         schema: [
           { key: "liquid_level", label: "液面高度", type: "range", min: 0, max: 0.9, step: 0.05 },
           { key: "stopcock_open", label: "活塞打开", type: "boolean" },
           { key: "with_stopper", label: "顶部玻璃塞", type: "boolean" },
           { key: "stem_length", label: "下端颈长", type: "range", min: 26, max: 76, step: 2 },
+          { key: "tilt_deg", label: "倾斜角度", type: "range", min: -90, max: 90, step: 2 },
+        ],
+      },
+      {
+        type: "soxhlet_extractor",
+        label: "索氏提取器",
+        defaults: { with_thimble: true },
+        schema: [{ key: "with_thimble", label: "显示滤纸套筒与样品", type: "boolean" }],
+      },
+      {
+        type: "safety_funnel",
+        label: "安全漏斗 (双环)",
+        defaults: { stem_length: 138, tilt_deg: 0 },
+        schema: [
+          { key: "stem_length", label: "颈长", type: "range", min: 90, max: 185, step: 5 },
+          { key: "tilt_deg", label: "倾斜角度", type: "range", min: -60, max: 60, step: 2 },
         ],
       },
       {
@@ -826,12 +1215,24 @@
         ],
       },
     ],
-    { constant_pressure_funnel: buildConstantPressureFunnel, buchner_funnel: buildBuchnerFunnel, vacuum_adapter: buildVacuumAdapter }
+    {
+      constant_pressure_funnel: buildConstantPressureFunnel,
+      soxhlet_extractor: buildSoxhletExtractor,
+      safety_funnel: buildSafetyFunnel,
+      buchner_funnel: buildBuchnerFunnel,
+      vacuum_adapter: buildVacuumAdapter,
+    }
   );
 
   registerItems(
     "集气洗气干燥",
     [
+      {
+        type: "desiccator",
+        label: "干燥器",
+        defaults: { filled: true },
+        schema: [{ key: "filled", label: "底部干燥剂", type: "boolean" }],
+      },
       {
         type: "gas_burette",
         label: "U 形量气管/水准管",
@@ -871,7 +1272,13 @@
         ],
       },
     ],
-    { gas_burette: buildGasBurette, safety_bottle: buildSafetyBottle, combustion_spoon: buildCombustionSpoon, balloon: buildBalloon }
+    {
+      desiccator: buildDesiccator,
+      gas_burette: buildGasBurette,
+      safety_bottle: buildSafetyBottle,
+      combustion_spoon: buildCombustionSpoon,
+      balloon: buildBalloon,
+    }
   );
 
   registerItems(
@@ -885,6 +1292,15 @@
           { key: "volume_text", label: "规格标注", type: "text" },
           { key: "liquid_level", label: "液面位置", type: "range", min: 0, max: 1.0, step: 0.05 },
           { key: "with_stopper", label: "顶部磨口塞", type: "boolean" },
+        ],
+      },
+      {
+        type: "pipette",
+        label: "移液管 (大肚/刻度)",
+        defaults: { kind: "bulb", length: 148, tilt_deg: 0 },
+        schema: [
+          { key: "kind", label: "管型", type: "select", options: [["bulb", "大肚单标移液管"], ["graduated", "刻度吸管"]] },
+          { key: "tilt_deg", label: "旋转角度", type: "range", min: -90, max: 90, step: 5 },
         ],
       },
       {
@@ -915,7 +1331,13 @@
         ],
       },
     ],
-    { volumetric_flask: buildVolumetricFlask, syringe: buildSyringe, balance: buildBalance, digital_sensor: buildDigitalSensor }
+    {
+      volumetric_flask: buildVolumetricFlask,
+      pipette: buildPipette,
+      syringe: buildSyringe,
+      balance: buildBalance,
+      digital_sensor: buildDigitalSensor,
+    }
   );
 
   registerItems(

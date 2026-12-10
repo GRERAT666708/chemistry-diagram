@@ -402,19 +402,71 @@
     {
       id: "organic_reflux_prep",
       name: "有机合成回流制备（三颈烧瓶）",
-      desc: "磁力加热搅拌 + 三颈烧瓶 + 恒压滴液漏斗 + 球形冷凝回流 + 温度计",
+      desc: "磁力加热搅拌 + 三颈烧瓶 + 斜插恒压滴液漏斗 + 斜插温度计 + 球形冷凝回流",
       buildSpec() {
         return {
           parts: [
-            { id: "stirrer", type: "magnetic_stirrer", x: 260, y: 362, params: { width: 112, heating_on: true, with_stir_bar: false } },
+            { id: "stirrer", type: "magnetic_stirrer", x: 260, y: 365, params: { width: 112, heating_on: true, with_stir_bar: false } },
             { id: "flask", type: "three_neck_flask", align: { anchor: "base_center", to: "stirrer.top_surface", dy: -1 }, params: { bulb_r: 44, liquid_level: 0.38, with_stir_bar: true } },
             { id: "condenser", type: "condenser", align: { anchor: "inlet", to: "flask.center_mouth", dy: 4 }, params: { kind: "spherical", length: 152, tilt_deg: -90, swap_ports: true } },
-            { id: "funnel", type: "constant_pressure_funnel", align: { anchor: "stem_tip_center", to: "flask.left_mouth", dx: -4, dy: 8 }, params: { body_height: 54, stem_length: 26, liquid_level: 0.48, stopcock_open: false } },
-            { id: "therm", type: "thermometer", align: { anchor: "bulb", to: "flask.bulb_center", dx: 24, dy: -2 }, params: { length: 116, mercury_frac: 0.48 } },
+            { id: "stopper_l", type: "rubber_stopper", align: { anchor: "bottom", to: "flask.left_mouth", dx: 3, dy: 4 }, params: { top_width: 17, bot_width: 13, height: 11, tilt_deg: -40 } },
+            { id: "stopper_r", type: "rubber_stopper", align: { anchor: "bottom", to: "flask.right_mouth", dx: -3, dy: 4 }, params: { top_width: 17, bot_width: 13, height: 11, tilt_deg: 40 } },
+            { id: "funnel", type: "constant_pressure_funnel", align: { anchor: "stem_tip_center", to: "flask.left_mouth", dx: 4, dy: 6 }, params: { width: 32, body_height: 56, stem_length: 30, liquid_level: 0.48, stopcock_open: false, tilt_deg: -40 } },
+            { id: "therm", type: "thermometer", align: { anchor: "bulb", to: "flask.right_mouth", dx: -42, dy: 50 }, params: { length: 120, mercury_frac: 0.45, tilt_deg: 40 } },
           ],
           callouts: [
             { target: "condenser.water_in", text: "冷却水进", direction: "right", length: 24, font_size: 12 },
             { target: "condenser.water_out", text: "出水", direction: "left", length: 24, font_size: 12 },
+          ],
+        };
+      },
+    },
+    {
+      id: "soxhlet_extraction",
+      name: "索氏提取器连续萃取（图3同款）",
+      desc: "磁力加热 + 圆底烧瓶 + 索氏提取器（滤纸套筒/蒸汽管/虹吸管）+ 球形冷凝管",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "stirrer", type: "magnetic_stirrer", x: 260, y: 382, params: { width: 102, heating_on: true, with_stir_bar: false } },
+            { id: "flask", type: "round_flask", align: { anchor: "base_center", to: "stirrer.top_surface", dy: -1 }, params: { bulb_r: 36, neck_h: 28, liquid_level: 0.42 } },
+            { id: "soxhlet", type: "soxhlet_extractor", align: { anchor: "bottom_tip", to: "flask.mouth", dy: 12 }, params: { with_thimble: true } },
+            { id: "condenser", type: "condenser", align: { anchor: "inlet", to: "soxhlet.top_mouth", dy: 4 }, params: { kind: "spherical", length: 132, tilt_deg: -90, swap_ports: true } },
+          ],
+          callouts: [
+            { target: "soxhlet.vapor_tube", text: "蒸汽导管", direction: "left", length: 26, font_size: 12 },
+            { target: "soxhlet.siphon_mid", text: "虹吸管", direction: "right", length: 26, font_size: 12 },
+            { target: "condenser.water_in", text: "进水", direction: "right", length: 22, font_size: 12 },
+            { target: "condenser.water_out", text: "出水", direction: "left", length: 22, font_size: 12 },
+          ],
+        };
+      },
+    },
+    {
+      id: "steam_distillation",
+      name: "水蒸气蒸馏装置（图3同款）",
+      desc: "左：水蒸气发生器+长安全管；中：样品圆底烧瓶；右：直形冷凝管+牛角管+锥形瓶",
+      buildSpec() {
+        return {
+          parts: [
+            { id: "lamp", type: "alcohol_lamp", x: 140, y: 345, params: { lit: true, scale: 0.84 } },
+            { id: "gauze", type: "wire_gauze", x: 140, y: 264, params: { width: 70 } },
+            { id: "gen_flask", type: "round_flask", align: { anchor: "base_center", to: "gauze.top", dy: -1 }, params: { bulb_r: 34, neck_h: 34, liquid_level: 0.48 } },
+            { id: "stopper_g", type: "rubber_stopper", align: { anchor: "bottom", to: "gen_flask.mouth", dy: 5 }, params: { top_width: 24, bot_width: 19, height: 14 } },
+            { id: "safety", type: "thistle_funnel", align: { anchor: "stem_tip", to: "gen_flask.bulb_center", dx: -4, dy: 22 }, params: { stem_length: 132, liquid_in_stem: true } },
+            { id: "sample", type: "round_flask", x: 256, y: 260, params: { bulb_r: 30, neck_h: 34, liquid_level: 0.32 } },
+            { id: "stopper_s", type: "rubber_stopper", align: { anchor: "bottom", to: "sample.mouth", dy: 5 }, params: { top_width: 22, bot_width: 18, height: 13 } },
+            { id: "condenser", type: "condenser", x: 374, y: 206, params: { kind: "straight", length: 136, tilt_deg: 20 } },
+            { id: "adapter", type: "vacuum_adapter", align: { anchor: "inlet", to: "condenser.outlet", dx: 4, dy: 4 }, params: { with_vacuum_arm: false, tilt_deg: 0 } },
+            { id: "receiver", type: "conical_flask", align: { anchor: "mouth", to: "adapter.outlet", dy: 12 }, params: { base_width: 66, height: 88, liquid_level: 0.25 } },
+          ],
+          tubes: [
+            { points: [{ anchor: "stopper_g.top", dx: 6, dy: 6 }, { anchor: "stopper_g.top", dx: 6, dy: -22 }, { anchor: "stopper_s.top", dx: -4, dy: -46 }, { anchor: "sample.bulb_center", dx: -4, dy: 8 }], corner_radius: 6 },
+            { points: [{ anchor: "stopper_s.top", dx: 5, dy: 6 }, { anchor: "stopper_s.top", dx: 5, dy: -26 }, { anchor: "condenser.inlet", dx: -16, dy: -6 }, "condenser.inlet"], corner_radius: 6, rubber_joint_at: [2] },
+          ],
+          callouts: [
+            { target: "condenser.water_in", text: "进水", direction: "left", length: 20, elbow_dy: 6, font_size: 12 },
+            { target: "condenser.water_out", text: "出水", direction: "left", length: 20, elbow_dy: -6, font_size: 12 },
           ],
         };
       },
